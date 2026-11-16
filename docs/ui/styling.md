@@ -7,14 +7,16 @@
 | 设置名 | 说明 |
 |---|---|
 | `x`、`y` | 离左上角的距离 |
-| `width`、`height` | 宽和高 |
+| `width`、`height` | 宽和高；可以写百分比（如 `50%`），见[百分比宽高](#百分比宽高) |
+| `min-width`、`max-width`、`min-height`、`max-height` | 宽高的下限和上限，也可以写百分比 |
 | `color` | 文字颜色 |
 | `background` | 背景，所有组件通用，写法见下 |
 | `border-color` | 输入框边框颜色 |
 | `placeholder-color` | 输入框提示文字颜色 |
 | `visible` | 是否显示，`true` 或 `false` |
 | `overflow` | 写 `hidden` 时裁掉超出自己区域的部分，见[裁掉超出部分](#裁掉超出部分) |
-| `white-space` | 写 `nowrap` 时文字不按 `width` 自动折行（换行符照常生效），见[多行文字](components.md#多行文字) |
+| `white-space` | 写 `nowrap` 时文字不自动折行（换行符照常生效），见[多行文字](components.md#多行文字) |
+| `resize` | 让玩家拖右下角调整大小，见[拖拽调整大小](components.md#拖拽调整大小-resize) |
 
 鼠标提示 `tooltip` 不是样式，要和 `type` 写在同一层，见[鼠标提示](components.md#鼠标提示-tooltip)。
 
@@ -63,7 +65,9 @@ style:
 
 ## 自动排列
 
-当一个面板里有多个内容时，可以让它们自动横排或竖排。
+当一个面板里有多个内容时，可以让它们自动横排或竖排，规则和网页的 flex 布局一致：
+面板的宽度会传给里面的内容，文字放不下就自动换行，并把后面的内容往下挤；
+面板被玩家[拖拽调整大小](components.md#拖拽调整大小-resize)后，里面会立即重新排列。
 
 ```yml
 style:
@@ -76,16 +80,50 @@ style:
   padding-right: 6
 ```
 
+面板上的设置：
+
 | 设置名 | 可选值 |
 |---|---|
-| `flex-direction` | `row` 横排，`column` 竖排 |
+| `flex-direction` | `row` 横排，`column` 竖排（默认） |
 | `justify-content` | `start`、`center`、`end`、`space-between`、`space-evenly` |
 | `align-items` | `start`、`center`、`end`、`stretch` |
-| `gap` | 内容之间的间距 |
+| `flex-wrap` | `wrap`：一行放不下时换到下一行（例如图标格子随面板宽度改变列数） |
+| `gap` | 内容之间的间距，换行后行与行之间也用它 |
 | `padding`、`padding-left` 等 | 内容离面板边缘的距离 |
+
+里面每个内容上的设置：
+
+| 设置名 | 说明 |
+|---|---|
+| `flex-grow` | 有剩余空间时按这个比例分给它，默认 `0`（不分）。例如标题写 `flex-grow: 1` 占满按钮以外的宽度 |
+| `flex-shrink` | 空间不够时按这个比例压缩它，默认 `1`；写 `0` 不压缩 |
 | `margin`、`margin-top` 等 | 自己离外面内容的距离 |
 
-注意：`gap` 单独写不触发自动排列，需要 `display: flex`；flex 子项的 `x`/`y` 不生效，要用 `margin-top` / `margin-left` 微调。
+排列规则：
+
+- 没写 `width` 的文字按面板给的宽度自动换行；不想换行时写 `white-space: nowrap`。
+- 横排放不下时，内容按 `flex-shrink` 一起变窄，文字随之换行变高。只有文字和自动大小的面板会被压缩，
+  写了固定宽度（或百分比）的内容、图片、按钮、输入框、槽位不会被压到比自己小；想让它们也能被压缩，写 `min-width`。
+  文字最窄压到最长的一个词（中文按单字）。
+- `align-items: stretch` 把没写交叉方向尺寸的内容拉满：竖排时拉满宽度，横排时拉满高度。
+- `gap` 单独写不触发自动排列，需要 `display: flex`（或写任一 flex 设置）；flex 子项的 `x`/`y` 不生效，
+  要用 `margin-top` / `margin-left` 微调。
+- 写了 `position: absolute` 的内容不参与排列，按 `anchor` 贴边，大小按自己的内容算（文字不会随面板换行）。
+- 没有自动排列的面板里，内容按 `x`/`y` 自由摆放，不会随面板大小变化。
+
+## 百分比宽高
+
+`width`、`height`、`min-width` 等都可以写百分比，按所在面板的内容区（去掉 `padding`）计算；
+最外层面板按整个屏幕（或容器 overlay 的容器面板）计算。
+
+```yml
+- type: div
+  style:
+    width: 50%
+```
+
+- 面板被拖拽调整大小时，里面写百分比的内容按比例跟着变。
+- 所在面板的高度是由内容撑开的（没写 `height`）时，百分比高度不生效，按没写处理。
 
 ## 裁掉超出部分
 

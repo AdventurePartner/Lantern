@@ -58,6 +58,16 @@ root:
 配置应放在这一层。默认（`index: 0` 或不填）是**顶层**：画在所有原版 HUD 之上，
 打开任何界面即隐藏，可点击。
 
+顶层 HUD 写 `show-in-chat: true` 后，打开聊天栏时照常显示，这时鼠标是自由的，
+可以点击里面的按钮、[拖拽调整大小](components.md#拖拽调整大小-resize)。点在聊天频道按钮上时频道按钮优先；
+点在 HUD 的空白处不会挡住聊天栏原本的操作（点击聊天链接、输入框等）。打开背包等其它界面时仍然隐藏。
+
+```yml
+id: quest_tracker
+screen-type: hud
+show-in-chat: true
+```
+
 ```yml
 id: status_hud
 screen-type: hud

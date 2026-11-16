@@ -104,7 +104,10 @@
     y: 40
 ```
 
-- 写了 `width` 时，超过宽度的部分会自动折到下一行；不想折行就在 `style` 里写 `white-space: nowrap`。
+- 写了 `width` 时，超过宽度的部分会自动折到下一行。
+- 放在[自动排列](styling.md#自动排列)的面板里时，没写 `width` 也会按面板给的宽度折行，后面的内容随之往下挤；
+  面板被拖窄时折得更多。
+- 不想折行就在 `style` 里写 `white-space: nowrap`。
 - 没写 `height` 时，高度按行数自动撑开，背景也会跟着变高。
 - `§` 颜色只对当前行有效，换行后要重新写；同一行因为太长被折开时，后半段颜色不变。
 
@@ -194,11 +197,55 @@ texture: "https://example.com/icon.png"
 
 - 可以写一行，也可以用 `|` 或列表写多行；提示框不会自动折行，每行写多长就显示多长。
 - 没写 `width`、`height` 的组件按显示出来的大小判断鼠标是否放在上面（文字按文字大小、图片 16×16、按钮 80×20、格子 18×18）。
-- 只在弹出界面（gui）和贴在原版界面上的 overlay 里显示。HUD 里没有鼠标，不会显示；`index` 为负数的 overlay 是背景层，不参与鼠标，也不会显示。
+- 只在弹出界面（gui）和贴在原版界面上的 overlay 里显示。HUD 不显示提示（包括聊天栏打开时的 `show-in-chat` HUD）；`index` 为负数的 overlay 是背景层，不参与鼠标，也不会显示。
 - 弹出界面里，鼠标停在有物品的 `slot` 上时显示物品自己的提示。
 - 组件互相重叠时，优先显示画在最上面那个组件的提示；它没写 `tooltip` 时，依次看它下面的组件和外层容器。
 - `visible: false` 的组件和它里面的内容都不会显示提示。
 - 提示文字里可以写界面 `placeholders` 里声明的变量（如 `%player_name%`），按 `update-interval` 刷新，见[变量文字](styling.md#变量文字)；`{health}` 这类[实时数值](status-widgets.md#实时数值)不会被替换。
+
+## 拖拽调整大小 `resize`
+
+和网页的 `resize` 一样：组件的 `style` 写了 `resize` 后，右下角出现一个斜纹把手，玩家按住拖动就能改它的大小。
+配合[自动排列](styling.md#自动排列)，里面的内容会立即重新排：变窄时文字换行、后面的内容被挤下去，
+写了[百分比](styling.md#百分比宽高)的内容按比例变化。
+
+```yml
+root:
+  type: div
+  style:
+    position: absolute
+    anchor: center
+    width: 200
+    display: flex
+    gap: 4
+    padding: 6
+    background: "#C0000000"
+    resize: both
+    min-width: 80
+    max-width: 400
+  children:
+    - type: text
+      text: "一段很长的说明文字，面板变窄时会自动换行，把下面的内容挤下去。"
+    - type: text
+      text: "§7第二段"
+```
+
+| 取值 | 效果 |
+|---|---|
+| `none`（默认） | 不能拖 |
+| `both` | 宽高都能拖 |
+| `horizontal` | 只能拖宽度，高度仍按内容自动撑开（文字换行后自动变高） |
+| `vertical` | 只能拖高度 |
+
+- 能拖的地方：弹出界面（gui）、贴在原版界面上的 overlay，以及写了 [`show-in-chat: true`](screens.md#常驻提示-hud) 的 HUD（聊天栏打开时）。
+  其它 HUD 不接收鼠标，把手也不显示。
+- 大小受 `min-width`、`max-width`、`min-height`、`max-height` 限制，最小 12，最大不超过屏幕。
+- 想让里面的内容随大小重新排列，被拖的面板要用[自动排列](styling.md#自动排列)；自由摆放（只写 `x`/`y`）的内容位置不会变。
+- 居中摆放的面板拖动时向两边一起变大，把手始终跟着鼠标。贴右边或底边（`anchor` 是 `*-right`、`bottom-*`）的面板，
+  右下角不随大小移动，把手不会跟手，这类面板建议改为居中或贴左上。
+- `resize-handle-color` 改把手颜色（默认半透明白色，鼠标放上去或拖动时变成不透明）；写成全透明（如 `"#00000000"`）
+  可以隐藏把手，自己用图片画一个，把手的位置固定是右下角 6×6。
+- 拖出来的大小在关闭再打开同一个界面后仍然保留，服务端重新下发界面（`/lantern` 重载、重新进服）后恢复配置里的大小。
 
 ## 其它节点
 
