@@ -8,6 +8,7 @@ import org.lantern.internal.storage.UiScreenStorage
 import org.lantern.uix.canvas.impl.GuiCanvas
 import org.lantern.uix.event.EventDispatcher
 import org.lantern.uix.layout.LayoutCache
+import org.lantern.uix.widget.IWidget
 
 object OverlayRenderer {
 
@@ -21,13 +22,17 @@ object OverlayRenderer {
 
         // 容器锚定 overlay 的布局原点平移到容器面板左上角；命中与渲染仍使用屏幕绝对坐标
         val panel = (screen as? AbstractContainerScreen<*>) as? ContainerPanelBridge
+        val roots = ArrayList<IWidget>(overlays.size)
         for (match in overlays) {
             if (match.index < 0) continue // 背景层走 renderContainerBackground（物品之下）
             layoutMatch(match, screen, panel)
             WidgetRendererRegistry.render(match.rootWidget, graphics, mouseX, mouseY, delta)
-            EventDispatcher.updateHover(match.rootWidget, mouseX, mouseY)
             TooltipRenderer.renderOverlayTooltipPass(match.rootWidget, graphics, mouseX, mouseY)
+            roots.add(match.rootWidget)
         }
+        if (roots.isNotEmpty()) EventDispatcher.updateHover(roots, mouseX, mouseY)
+        // 拖动（resize 把手、onPointerDrag）按帧推进
+        EventDispatcher.pointerFrame(mouseX, mouseY)
     }
 
     /** 是否应取消原版容器背景（renderBg）绘制：任一命中 overlay 声明了 cancel-vanilla-bg 即取消。 */
@@ -50,23 +55,6 @@ object OverlayRenderer {
             layoutMatch(match, screen, panel)
             WidgetRendererRegistry.render(match.rootWidget, graphics, mouseX, mouseY, delta)
         }
-    }
-
-    /**
-     * 仅当点击命中 overlay 内的可见控件且事件被消费时才拦截，
-     * 其余点击透传给原版界面（背包槽位拖拽等原生交互不受影响）。
-     * 背景层（index < 0）纯装饰，不参与点击拦截。
-     */
-    fun handleClick(screen: Screen, mouseX: Double, mouseY: Double, button: Int): Boolean {
-        if (screen is GuiCanvas) return false
-        var consumed = false
-        for (match in UiScreenStorage.getOverlaysFor(screen)) {
-            if (match.index < 0) continue
-            if (EventDispatcher.dispatchClick(match.rootWidget, mouseX.toInt(), mouseY.toInt(), button)) {
-                consumed = true
-            }
-        }
-        return consumed
     }
 
     internal fun layoutMatch(match: OverlayMatch, screen: Screen, panel: ContainerPanelBridge?) {

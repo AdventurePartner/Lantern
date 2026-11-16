@@ -6,7 +6,9 @@ import com.google.gson.JsonObject
 import org.lantern.Lantern
 import org.lantern.internal.storage.ScreenType
 import org.lantern.internal.storage.UiScreenStorage
+import org.lantern.uix.event.EventDispatcher
 import org.lantern.uix.layout.LayoutCache
+import org.lantern.uix.layout.LayoutOverrides
 import org.lantern.uix.renderer.SlotLayoutManager
 import org.lantern.uix.style.StyleProperty
 import org.lantern.uix.style.StyleRule
@@ -37,8 +39,10 @@ object UiParser {
 
     /** 清空全部服务端下发的 UI 状态（重新下发前、断线时调用）；原版 HUD 隐藏随之解除。 */
     fun resetAll() {
+        EventDispatcher.cancelCapture()
         PlaceholderStore.clear()
         LayoutCache.clear()
+        LayoutOverrides.clearAll()
         SlotLayoutManager.resetAll()
         UiScreenStorage.clear()
     }
@@ -69,6 +73,7 @@ object UiParser {
                 element.key
             )
         }
+        UiScreenStorage.notifyLoaded()
     }
 
     /** `hide-vanilla` 接受字符串数组或单个字符串；未知 id 告警后忽略。 */
@@ -132,6 +137,7 @@ object UiParser {
 
         widget.style = if (widget is SlotWidgetImpl) withLegacySlotTexture(node, resolvedStyle) else resolvedStyle
         widget.tooltip = readText(node, "tooltip")
+        widget.id = node.get("id")?.takeIf { it.isJsonPrimitive }?.asString ?: ""
 
         if (widget is PanelWidgetImpl) {
             // 节点级 index：兄弟节点间升序稳定排序（同值保持书写顺序），不改变所属渲染层

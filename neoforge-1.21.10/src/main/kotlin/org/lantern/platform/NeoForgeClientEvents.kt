@@ -38,6 +38,7 @@ import org.lantern.uix.hud.VanillaHudElement
 import org.lantern.uix.hud.VanillaHudPoses
 import org.lantern.uix.hud.VanillaHudVisibility
 import org.lantern.uix.input.FocusManager
+import org.lantern.uix.input.ScreenPointerInput
 import org.lantern.uix.layout.LayoutCache
 import org.lantern.uix.renderer.OverlayRenderer
 import org.lwjgl.glfw.GLFW
@@ -70,6 +71,10 @@ object NeoForgeClientEvents {
         NeoForge.EVENT_BUS.addListener(
             ScreenEvent.MouseButtonPressed.Pre::class.java,
             Consumer<ScreenEvent.MouseButtonPressed.Pre>(::onMousePressed)
+        )
+        NeoForge.EVENT_BUS.addListener(
+            ScreenEvent.MouseButtonReleased.Pre::class.java,
+            Consumer<ScreenEvent.MouseButtonReleased.Pre>(::onMouseReleased)
         )
         NeoForge.EVENT_BUS.addListener(
             RenderGuiLayerEvent.Pre::class.java,
@@ -327,7 +332,14 @@ object NeoForgeClientEvents {
             event.isCanceled = true
             return
         }
-        if (OverlayRenderer.handleClick(event.screen, event.mouseX, event.mouseY, event.button)) {
+        // 原版界面上的 overlay：按下/松开（拖动在渲染时按帧推进）
+        if (ScreenPointerInput.press(event.screen, event.mouseX, event.mouseY, event.button)) {
+            event.isCanceled = true
+        }
+    }
+
+    private fun onMouseReleased(event: ScreenEvent.MouseButtonReleased.Pre) {
+        if (ScreenPointerInput.release(event.screen, event.mouseX, event.mouseY, event.button)) {
             event.isCanceled = true
         }
     }

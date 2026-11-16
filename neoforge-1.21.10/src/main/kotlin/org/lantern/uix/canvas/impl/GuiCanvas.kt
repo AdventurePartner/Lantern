@@ -60,6 +60,7 @@ class GuiCanvas(
     override fun render(graphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         graphics.fill(0, 0, width, height, 0x80000000.toInt())
         LayoutCache.getOrCompute(rootWidget, width, height)
+        EventDispatcher.pointerFrame(mouseX, mouseY)
         InventorySlotInteraction.frame(rootWidget, mouseX, mouseY)
         WidgetRendererRegistry.render(rootWidget, graphics, mouseX, mouseY, partialTick)
         EventDispatcher.updateHover(this, mouseX, mouseY)
@@ -81,7 +82,7 @@ class GuiCanvas(
         if (InventorySlotInteraction.mouseClicked(event.x(), event.y(), event.button(), event.hasShiftDown(), isPickKey(event))) {
             return true
         }
-        EventDispatcher.dispatchClick(this, event.x().toInt(), event.y().toInt(), event.button())
+        EventDispatcher.pointerDown(this, event.x().toInt(), event.y().toInt(), event.button())
         return super.mouseClicked(event, doubleClick)
     }
 
@@ -91,6 +92,7 @@ class GuiCanvas(
     }
 
     override fun mouseReleased(event: MouseButtonEvent): Boolean {
+        if (EventDispatcher.pointerUp(event.x().toInt(), event.y().toInt(), event.button())) return true
         val released = super.mouseReleased(event)
         val handled = InventorySlotInteraction.mouseReleased(
             event.x(), event.y(), event.button(), event.hasShiftDown(), isPickKey(event)
@@ -120,6 +122,7 @@ class GuiCanvas(
     }
 
     override fun removed() {
+        EventDispatcher.cancelCapture()
         FocusManager.blur()
         InventorySlotInteraction.close()
         super.removed()

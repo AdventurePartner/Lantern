@@ -1,6 +1,7 @@
 package org.lantern.uix.renderer
 
 import net.minecraft.client.gui.GuiGraphics
+import org.lantern.uix.interaction.ResizeHandles
 import org.lantern.uix.layout.Overflow
 import org.lantern.uix.layout.WidgetGeometry
 import org.lantern.uix.renderer.impl.ButtonRenderer
@@ -38,21 +39,30 @@ object WidgetRendererRegistry {
         renderers[type] = renderer
     }
 
-    @Suppress("UNCHECKED_CAST")
+    /** [mouseX]/[mouseY] 与组件区域同一坐标系（父容器坐标）。 */
     fun render(widget: IWidget, graphics: GuiGraphics, mouseX: Int, mouseY: Int, delta: Float) {
-        val renderer = renderers[widget.widgetType] as? IWidgetRenderer<IWidget> ?: return
+        if (!renderClipped(widget, graphics, mouseX, mouseY, delta)) return
+        // resize 把手盖在组件和它的子组件之上
+        ResizeHandles.renderGrip(widget, graphics, mouseX, mouseY)
+    }
+
+    /** 返回是否画了（没有渲染器或整块被裁掉时为 false）。 */
+    @Suppress("UNCHECKED_CAST")
+    private fun renderClipped(widget: IWidget, graphics: GuiGraphics, mouseX: Int, mouseY: Int, delta: Float): Boolean {
+        val renderer = renderers[widget.widgetType] as? IWidgetRenderer<IWidget> ?: return false
         if (!Overflow.isHidden(widget)) {
             renderer.render(widget, widget.style, graphics, mouseX, mouseY, delta)
-            return
+            return true
         }
         // 空裁切矩形在各版本上的处理不一致，整块不可见时直接不画
         val box = WidgetGeometry.box(widget)
-        if (box.width <= 0 || box.height <= 0) return
+        if (box.width <= 0 || box.height <= 0) return false
         ScissorClip.push(graphics, box.x, box.y, box.width, box.height)
         try {
             renderer.render(widget, widget.style, graphics, mouseX, mouseY, delta)
         } finally {
             ScissorClip.pop(graphics)
         }
+        return true
     }
 }

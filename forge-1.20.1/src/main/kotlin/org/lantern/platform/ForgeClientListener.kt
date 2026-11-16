@@ -26,7 +26,7 @@ import org.lantern.uix.hud.VanillaHudElement
 import org.lantern.uix.hud.VanillaHudPoses
 import org.lantern.uix.hud.VanillaHudVisibility
 import org.lantern.uix.input.FocusManager
-import org.lantern.uix.renderer.OverlayRenderer
+import org.lantern.uix.input.ScreenPointerInput
 import org.lwjgl.glfw.GLFW
 
 object ForgeClientListener {
@@ -83,9 +83,17 @@ object ForgeClientListener {
         wasMouseDown = false
     }
 
+    // 原版界面上的 overlay：按下/松开（拖动在渲染时按帧推进）
     @SubscribeEvent
     fun onScreenMousePressed(event: ScreenEvent.MouseButtonPressed.Pre) {
-        if (OverlayRenderer.handleClick(event.screen, event.mouseX, event.mouseY, event.button)) {
+        if (ScreenPointerInput.press(event.screen, event.mouseX, event.mouseY, event.button)) {
+            event.isCanceled = true
+        }
+    }
+
+    @SubscribeEvent
+    fun onScreenMouseReleased(event: ScreenEvent.MouseButtonReleased.Pre) {
+        if (ScreenPointerInput.release(event.screen, event.mouseX, event.mouseY, event.button)) {
             event.isCanceled = true
         }
     }

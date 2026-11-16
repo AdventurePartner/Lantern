@@ -29,7 +29,7 @@ object UiConfigurations {
                 "huds/custom_status.yml.example"
             )
         )
-        loadDir("screens", defaultResources = listOf("screens/example.yml"))
+        loadDir("screens", defaultResources = listOf("screens/example.yml", "screens/flex_resize.yml.example"))
     }
 
     private fun loadDir(dirName: String, defaultResources: List<String>) {

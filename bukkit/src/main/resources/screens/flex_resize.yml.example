@@ -1,0 +1,83 @@
+# 弹性布局 + 拖拽调整大小示例：改名为 flex_resize.yml 后 /lantern 重载，再 /lantern open flex_resize 打开。
+#
+# 对话框右下角的斜纹把手可以拖动改大小（resize），里面按 flex 规则立即重新排列：
+# - 没写 width 的文字按对话框宽度自动换行，把下面的内容挤下去；
+# - 标题行里 flex-grow: 1 的标题占满按钮以外的宽度，按钮保持固定宽度；
+# - flex-wrap: wrap 的色块一行放不下就换到下一行；
+# - width: 50% 的蓝条按对话框宽度的一半跟着变。
+# 对话框在屏幕中间（外层 justify-content / align-items: center），拖动时向两边一起变大，把手始终跟着鼠标。
+id: flex_resize
+screen-type: gui
+
+styles:
+  swatch:
+    width: 16
+    height: 16
+
+root:
+  type: div
+  style:
+    display: flex
+    justify-content: center
+    align-items: center
+  children:
+    - type: div
+      id: dialog
+      style:
+        width: 220
+        display: flex
+        align-items: stretch
+        gap: 6
+        padding: 8
+        background: "#E0101018"
+        overflow: hidden
+        resize: both
+        min-width: 100
+        max-width: 400
+        min-height: 60
+      children:
+        - type: div
+          style:
+            display: flex
+            flex-direction: row
+            align-items: center
+            gap: 4
+          children:
+            - type: text
+              text: "§l弹性布局示例"
+              style:
+                flex-grow: 1
+            - type: button
+              text: "关闭"
+              action: "close"
+              style:
+                width: 36
+                height: 14
+        - type: text
+          text: "这是一段比较长的说明文字。拖动右下角把对话框变窄，文字会自动换行，并把下面的内容挤下去；变宽时又会合回一行。"
+          style:
+            color: "#cccccc"
+        - type: div
+          style:
+            display: flex
+            flex-direction: row
+            flex-wrap: wrap
+            gap: 2
+          children:
+            - { type: div, style-ref: swatch, style: { background: "#c0392b" } }
+            - { type: div, style-ref: swatch, style: { background: "#d35400" } }
+            - { type: div, style-ref: swatch, style: { background: "#f1c40f" } }
+            - { type: div, style-ref: swatch, style: { background: "#27ae60" } }
+            - { type: div, style-ref: swatch, style: { background: "#16a085" } }
+            - { type: div, style-ref: swatch, style: { background: "#2980b9" } }
+            - { type: div, style-ref: swatch, style: { background: "#8e44ad" } }
+            - { type: div, style-ref: swatch, style: { background: "#7f8c8d" } }
+            - { type: div, style-ref: swatch, style: { background: "#ecf0f1" } }
+            - { type: div, style-ref: swatch, style: { background: "#2c3e50" } }
+        - type: div
+          style:
+            width: 50%
+            height: 4
+            background: "#4a90d9"
+        - type: text
+          text: "§7上面的蓝条宽度是对话框内容区的 50%"

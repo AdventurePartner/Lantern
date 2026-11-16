@@ -54,13 +54,23 @@ object LayoutCache {
     }
 
     /**
-     * 内容变了：按上次的可用尺寸与原点立即重算，命中检测不会落到没有 rect 的空窗期。
+     * 内容或尺寸覆盖变了：按上次的可用尺寸与原点立即重算，命中检测不会落到没有 rect 的空窗期。
      * 从未布局过的树什么也不做，下次渲染时自然会算。
      */
     fun relayout(root: IWidget) {
         val key = cache[root]?.first ?: return
         compute(root, key, keyWidth(key), keyHeight(key), keyOffsetX(key), keyOffsetY(key))
     }
+
+    /** 按上次的可用尺寸与原点算一遍布局但不写入缓存（拖拽前试探尺寸变化会怎样移动组件）。 */
+    fun layoutDetached(root: IWidget): LayoutResult? {
+        val key = cache[root]?.first ?: return null
+        return LayoutEngine.layout(root, keyWidth(key), keyHeight(key), keyOffsetX(key), keyOffsetY(key))
+    }
+
+    /** 上次布局时的可用尺寸（屏幕或容器面板），没布局过为 null。 */
+    fun availableSize(root: IWidget): Pair<Int, Int>? =
+        cache[root]?.first?.let { keyWidth(it) to keyHeight(it) }
 
     private fun keyWidth(key: Long): Int = ((key ushr 48) and 0xFFFFL).toInt()
     private fun keyHeight(key: Long): Int = ((key ushr 32) and 0xFFFFL).toInt()

@@ -35,6 +35,10 @@ enum class StyleProperty(val key: String) {
     ANCHOR("anchor"),
     OVERFLOW("overflow"),
 
+    // 玩家拖右下角把手调整大小：none / both / horizontal / vertical
+    RESIZE("resize"),
+    RESIZE_HANDLE_COLOR("resize-handle-color"),
+
     // Padding
     PADDING("padding"),
     PADDING_TOP("padding-top"),

@@ -59,6 +59,8 @@ object UiScreenStorage {
     private var hudBase: List<IWidget> = emptyList()
     private var hudTop: List<IWidget> = emptyList()
 
+    private val loadedListeners = mutableListOf<() -> Unit>()
+
     fun put(
         id: String,
         rootWidget: IWidget,
@@ -74,6 +76,39 @@ object UiScreenStorage {
     }
 
     fun get(id: String): UiScreenEntry? = screens[id]
+
+    /** 按配置里节点的 `id` 找组件（深度优先，同名取第一个）；扩展代码挂事件、改尺寸用。 */
+    fun findWidget(screenId: String, widgetId: String): IWidget? {
+        val root = screens[screenId]?.rootWidget ?: return null
+        return findWidget(root, widgetId)
+    }
+
+    private fun findWidget(widget: IWidget, widgetId: String): IWidget? {
+        if (widget.id == widgetId) return widget
+        for (child in widget.getChildren()) {
+            if (child is IWidget) findWidget(child, widgetId)?.let { return it }
+        }
+        return null
+    }
+
+    /** 组件所在界面的 id。 */
+    fun screenIdOf(widget: IWidget): String? {
+        var root = widget
+        while (true) root = root.parent as? IWidget ?: break
+        return screens.entries.firstOrNull { it.value.rootWidget === root }?.key
+    }
+
+    /**
+     * 服务端（重新）下发的界面全部解析完后调用 [listener]。组件树每次下发都会重建，
+     * 扩展代码要在这里重新查找组件、挂事件处理器。
+     */
+    fun addLoadedListener(listener: () -> Unit) {
+        loadedListeners.add(listener)
+    }
+
+    fun notifyLoaded() {
+        loadedListeners.forEach { it() }
+    }
 
     fun getAllOfType(type: ScreenType): Map<String, IWidget> =
         byType[type] ?: emptyMap()

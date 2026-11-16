@@ -5,6 +5,7 @@ import org.lantern.uix.enums.AlignItems
 import org.lantern.uix.enums.Anchor
 import org.lantern.uix.enums.FlexDirection
 import org.lantern.uix.enums.JustifyContent
+import org.lantern.uix.enums.ResizeMode
 import org.lantern.uix.style.StyleProperty
 import org.lantern.uix.style.StyleRule
 import org.lantern.uix.widget.IWidget
@@ -28,7 +29,7 @@ import kotlin.math.roundToInt
  * - 声明了 position: absolute + anchor 的子组件按锚点定位（按内容的自然尺寸，不受 flex 影响）；
  * - 没有布局属性的容器保持自由摆放（style 的 x/y），向后兼容。
  *
- * 尺寸优先级：样式数值或百分比 > 按内容测量，最后按 min/max 夹住。
+ * 尺寸优先级：运行期覆盖（[LayoutOverrides]）> 样式数值或百分比 > 按内容测量，最后按 min/max 夹住。
  */
 object LayoutEngine {
 
@@ -87,7 +88,7 @@ object LayoutEngine {
 
     /**
      * 容器尺寸已定，排它的子组件（坐标相对容器左上角），再逐层往下排子容器。
-     * [heightDefinite]：容器高度是写定的（数值、百分比或根节点），否则是按内容撑出来的——
+     * [heightDefinite]：容器高度是写定的（数值、百分比、覆盖或根节点），否则是按内容撑出来的——
      * 这时子组件的百分比高度按未设置处理（同 CSS），测量与排版两遍结果才一致。
      */
     private fun layoutPanel(panel: PanelWidgetImpl, width: Int, height: Int, heightDefinite: Boolean, result: LayoutResult) {
@@ -119,13 +120,15 @@ object LayoutEngine {
 
     /**
      * 自由摆放：子组件用 style 的 x/y，渲染器自己取尺寸。
-     * 子组件需要确定尺寸时（flex 容器、百分比宽高）才记录 rect，其余保持原样。
+     * 子组件需要确定尺寸时（flex 容器、百分比宽高、可拖拽调整、有运行期覆盖）才记录 rect，其余保持原样。
      */
     private fun layoutFreeform(panel: PanelWidgetImpl, width: Int, percentH: Int?, result: LayoutResult) {
         panel.children.forEach { child ->
             val needsRect = (child is PanelWidgetImpl && isFlex(child.style)) ||
+                LayoutOverrides.has(child) ||
                 isPercent(child.style, StyleProperty.WIDTH) ||
-                isPercent(child.style, StyleProperty.HEIGHT)
+                isPercent(child.style, StyleProperty.HEIGHT) ||
+                ResizeMode.of(child.style) != ResizeMode.NONE
             if (needsRect) {
                 val size = measure(child, null, width, percentH)
                 val x = child.style.getInt(StyleProperty.X)
@@ -632,10 +635,10 @@ object LayoutEngine {
     // region 样式解析
 
     private fun definiteWidth(widget: IWidget, cbW: Int?): Int? =
-        widget.style.getLength(StyleProperty.WIDTH, cbW)
+        LayoutOverrides.width(widget) ?: widget.style.getLength(StyleProperty.WIDTH, cbW)
 
     private fun definiteHeight(widget: IWidget, cbH: Int?): Int? =
-        widget.style.getLength(StyleProperty.HEIGHT, cbH)
+        LayoutOverrides.height(widget) ?: widget.style.getLength(StyleProperty.HEIGHT, cbH)
 
     private fun clampWidth(widget: IWidget, value: Int, cbW: Int?): Int =
         clamp(value, widget.style.getLength(StyleProperty.MIN_WIDTH, cbW), widget.style.getLength(StyleProperty.MAX_WIDTH, cbW))

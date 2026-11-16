@@ -67,6 +67,7 @@ class GuiCanvas(
         // Manual dim overlay — drawn directly without triggering blur hooks
         guiGraphics.fill(0, 0, screenWidth, screenHeight, 0x80000000.toInt())
         LayoutCache.getOrCompute(rootWidget, screenWidth, screenHeight)
+        EventDispatcher.pointerFrame(mouseX, mouseY)
         InventorySlotInteraction.frame(rootWidget, mouseX, mouseY)
         WidgetRendererRegistry.render(rootWidget, guiGraphics, mouseX, mouseY, partialTick)
         EventDispatcher.updateHover(this, mouseX, mouseY)
@@ -92,7 +93,7 @@ class GuiCanvas(
         if (InventorySlotInteraction.mouseClicked(mouseX, mouseY, button, Screen.hasShiftDown(), isPickKey(button))) {
             return true
         }
-        EventDispatcher.dispatchClick(this, mouseX.toInt(), mouseY.toInt(), button)
+        EventDispatcher.pointerDown(this, mouseX.toInt(), mouseY.toInt(), button)
         return super.mouseClicked(mouseX, mouseY, button)
     }
 
@@ -102,6 +103,7 @@ class GuiCanvas(
     }
 
     override fun mouseReleased(mouseX: Double, mouseY: Double, button: Int): Boolean {
+        if (EventDispatcher.pointerUp(mouseX.toInt(), mouseY.toInt(), button)) return true
         val released = super.mouseReleased(mouseX, mouseY, button)
         val handled = InventorySlotInteraction.mouseReleased(mouseX, mouseY, button, Screen.hasShiftDown(), isPickKey(button))
         return handled || released
@@ -122,6 +124,7 @@ class GuiCanvas(
     }
 
     override fun removed() {
+        EventDispatcher.cancelCapture()
         FocusManager.blur()
         InventorySlotInteraction.close()
         super.removed()

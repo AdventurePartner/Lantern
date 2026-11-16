@@ -38,8 +38,8 @@ import org.lantern.model.handler.BlockRendererHandler
 import org.lantern.model.handler.RenderReadinessReport
 import org.lantern.internal.network.PacketNetwork
 import org.lantern.model.util.EntityStateUtil
+import org.lantern.uix.input.ScreenPointerInput
 import org.lantern.uix.renderer.CanvasRenderer
-import org.lantern.uix.renderer.OverlayRenderer
 import org.lantern.worldimage.WorldImageRenderer
 import org.slf4j.LoggerFactory
 
@@ -82,10 +82,13 @@ class LanternFabric : ClientModInitializer {
             FabricClientListener.clearInputState()
         }
 
-        // 注册 Overlay Screen 鼠标事件
+        // 原版界面上的 overlay：按下/松开（拖动在渲染时按帧推进）
         ScreenEvents.BEFORE_INIT.register { _, screen, _, _ ->
             ScreenMouseEvents.allowMouseClick(screen).register { scr, mouseX, mouseY, button ->
-                !OverlayRenderer.handleClick(scr, mouseX, mouseY, button)
+                !ScreenPointerInput.press(scr, mouseX, mouseY, button)
+            }
+            ScreenMouseEvents.allowMouseRelease(screen).register { scr, mouseX, mouseY, button ->
+                !ScreenPointerInput.release(scr, mouseX, mouseY, button)
             }
         }
 
