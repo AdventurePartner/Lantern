@@ -19,10 +19,15 @@ object TextLines {
     /** tooltip 的各行。 */
     fun components(text: String): List<Component> = split(text).map { Component.literal(it) }
 
-    /** text 的折行宽度：写了 width 且没写 `white-space: nowrap` 时按 width 折行，否则为 0（只认硬换行）。 */
-    fun wrapWidth(style: StyleRule): Int {
-        if (style.getString(StyleProperty.WHITE_SPACE) == "nowrap") return 0
-        return style.getInt(StyleProperty.WIDTH).coerceAtLeast(0)
+    fun isNoWrap(style: StyleRule): Boolean = style.getString(StyleProperty.WHITE_SPACE) == "nowrap"
+
+    /**
+     * text 的折行宽度：`white-space: nowrap` 时为 0（只认硬换行）；否则取 [width]（布局给出的宽度），
+     * 没参与布局时取样式的 width，都没有时为 0。
+     */
+    fun wrapWidth(style: StyleRule, width: Int? = null): Int {
+        if (isNoWrap(style)) return 0
+        return (width ?: style.getInt(StyleProperty.WIDTH)).coerceAtLeast(0)
     }
 
     /** 没有硬换行、也不用折行：调用方照旧按字符串画一行，单行文字的绘制与以前完全一致。 */
@@ -40,4 +45,44 @@ object TextLines {
         }
 
     fun width(font: Font, lines: List<FormattedCharSequence>): Int = lines.maxOfOrNull { font.width(it) } ?: 0
+
+    /**
+     * 文字最窄能压到多宽（flex 横排压缩的下限）：空格隔开的词不拆开，中日韩文字逐字可断。
+     * 比这还窄时原版折行也会把词逐字断开，只是不好看，所以不往下压。
+     */
+    fun minContentWidth(font: Font, text: String): Int {
+        var widest = 0
+        for (line in split(text)) {
+            for (word in line.split(' ')) {
+                var segmentStart = 0
+                var i = 0
+                while (i < word.length) {
+                    val codePoint = word.codePointAt(i)
+                    val next = i + Character.charCount(codePoint)
+                    if (isBreakableChar(codePoint)) {
+                        if (i > segmentStart) widest = maxOf(widest, font.width(word.substring(segmentStart, i)))
+                        widest = maxOf(widest, font.width(word.substring(i, next)))
+                        segmentStart = next
+                    }
+                    i = next
+                }
+                if (segmentStart < word.length) widest = maxOf(widest, font.width(word.substring(segmentStart)))
+            }
+        }
+        return widest
+    }
+
+    private fun isBreakableChar(codePoint: Int): Boolean {
+        if (Character.isIdeographic(codePoint)) return true
+        return when (Character.UnicodeScript.of(codePoint)) {
+            Character.UnicodeScript.HIRAGANA,
+            Character.UnicodeScript.KATAKANA,
+            Character.UnicodeScript.HANGUL -> true
+            else -> when (Character.UnicodeBlock.of(codePoint)) {
+                Character.UnicodeBlock.CJK_SYMBOLS_AND_PUNCTUATION,
+                Character.UnicodeBlock.HALFWIDTH_AND_FULLWIDTH_FORMS -> true
+                else -> false
+            }
+        }
+    }
 }

@@ -18,12 +18,17 @@ import org.lantern.uix.widget.stat.ProgressBarWidgetImpl
 import org.lantern.uix.widget.text.TextWidgetImpl
 import org.lantern.uix.widget.vanilla.VanillaElementWidgetImpl
 import org.lantern.uix.util.TextLines
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
- * 无状态布局引擎核心。
- * 递归遍历 widget 树，对声明了 flex 布局属性的 Panel 执行 flex 排列，
- * 对声明了 position: absolute + anchor 的子组件执行锚点定位。
- * 未使用布局属性的 Panel 跳过计算，保持向后兼容。
+ * 无状态布局引擎核心，flex 规则对齐 CSS 的常用子集：
+ * - 声明了 flex 属性的容器按 flex 排列子组件。容器宽度往下传：没写 width 的文字按可用宽度折行、把后面的兄弟挤开；
+ *   支持 flex-grow / flex-shrink、flex-wrap、百分比宽高、min/max，没写交叉轴尺寸的子项按 align-items: stretch 拉伸；
+ * - 声明了 position: absolute + anchor 的子组件按锚点定位（按内容的自然尺寸，不受 flex 影响）；
+ * - 没有布局属性的容器保持自由摆放（style 的 x/y），向后兼容。
+ *
+ * 尺寸优先级：样式数值或百分比 > 按内容测量，最后按 min/max 夹住。
  */
 object LayoutEngine {
 
@@ -33,6 +38,11 @@ object LayoutEngine {
     private const val DEFAULT_INPUT_WIDTH = 120
     private const val DEFAULT_INPUT_HEIGHT = 20
     private const val DEFAULT_SLOT_SIZE = 18
+
+    private data class MemoKey(val widget: IWidget, val availW: Int?, val cbW: Int?, val cbH: Int?)
+
+    /** 单次 [layout] 内的测量缓存：嵌套 flex 会按同样的约束反复测量同一棵子树。 */
+    private var memo: HashMap<MemoKey, MeasuredSize>? = null
 
     /**
      * [offsetX]/[offsetY] 将整棵树的布局原点从屏幕左上角平移到指定位置，
@@ -47,11 +57,14 @@ object LayoutEngine {
         offsetY: Int = 0
     ): LayoutResult {
         val result = LayoutResult()
-        // 将根 widget 放入布局结果，使渲染器能查到它的坐标
-        if (root is PanelWidgetImpl) {
+        // 非容器根节点没有可排的子组件，渲染器按 style 坐标绘制
+        if (root !is PanelWidgetImpl) return result
+        memo = HashMap()
+        try {
+            // 将根 widget 放入布局结果，使渲染器能查到它的坐标；没写宽高时铺满可用空间
             val rootStyle = root.style
-            val rootW = rootStyle.getInt(StyleProperty.WIDTH).let { if (it == 0) availableWidth else it }
-            val rootH = rootStyle.getInt(StyleProperty.HEIGHT).let { if (it == 0) availableHeight else it }
+            val rootW = clampWidth(root, definiteWidth(root, availableWidth) ?: availableWidth, availableWidth)
+            val rootH = clampHeight(root, definiteHeight(root, availableHeight) ?: availableHeight, availableHeight)
             val isAbsolute = rootStyle.getString(StyleProperty.POSITION, "") == "absolute"
             val rootRect = if (isAbsolute) {
                 val (rootX, rootY) = resolveAnchoredPosition(rootStyle, availableWidth, availableHeight, rootW, rootH)
@@ -65,136 +78,298 @@ object LayoutEngine {
                 )
             }
             result.put(root, rootRect)
-            layoutWidget(root, 0, 0, rootW, rootH, result)
-            return result
+            layoutPanel(root, rootW, rootH, true, result)
+        } finally {
+            memo = null
         }
-        layoutWidget(root, 0, 0, availableWidth, availableHeight, result)
         return result
     }
 
-    private fun layoutWidget(
-        widget: IWidget,
-        parentX: Int,
-        parentY: Int,
-        availableWidth: Int,
-        availableHeight: Int,
-        result: LayoutResult
-    ) {
-        if (widget !is PanelWidgetImpl) return
-
-        val style = widget.style
-
-        // 向后兼容判断：如果没有任何布局属性，跳过布局计算
-        val hasLayoutProps = style.get(StyleProperty.DISPLAY) != null ||
-                style.get(StyleProperty.FLEX_DIRECTION) != null ||
-                style.get(StyleProperty.JUSTIFY_CONTENT) != null ||
-                style.get(StyleProperty.ALIGN_ITEMS) != null
-
-        if (!hasLayoutProps) {
-            // 仅递归处理子容器
-            widget.children.forEach { child ->
-                if (child is PanelWidgetImpl) {
-                    val cx = child.style.getInt(StyleProperty.X)
-                    val cy = child.style.getInt(StyleProperty.Y)
-                    val cw = child.style.getInt(StyleProperty.WIDTH)
-                    val ch = child.style.getInt(StyleProperty.HEIGHT)
-                    layoutWidget(child, parentX + cx, parentY + cy, cw, ch, result)
-                }
-            }
+    /**
+     * 容器尺寸已定，排它的子组件（坐标相对容器左上角），再逐层往下排子容器。
+     * [heightDefinite]：容器高度是写定的（数值、百分比或根节点），否则是按内容撑出来的——
+     * 这时子组件的百分比高度按未设置处理（同 CSS），测量与排版两遍结果才一致。
+     */
+    private fun layoutPanel(panel: PanelWidgetImpl, width: Int, height: Int, heightDefinite: Boolean, result: LayoutResult) {
+        val percentH = if (heightDefinite) height else null
+        if (!isFlex(panel.style)) {
+            layoutFreeform(panel, width, percentH, result)
             return
         }
 
-        // 解析容器自身尺寸（0 或未设置时使用可用空间）
-        val containerW = style.getInt(StyleProperty.WIDTH).let { if (it == 0) availableWidth else it }
-        val containerH = style.getInt(StyleProperty.HEIGHT).let { if (it == 0) availableHeight else it }
+        val padding = Edges.parsePadding(panel.style)
+        val contentW = (width - padding.horizontal).coerceAtLeast(0)
+        val contentH = (height - padding.vertical).coerceAtLeast(0)
+        val contentPercentH = if (heightDefinite) contentH else null
+        flex(panel, contentW, contentH, contentPercentH, result, padding.left, padding.top)
 
-        // 解析 padding
-        val padding = Edges.parsePadding(style)
-        val contentX = padding.left
-        val contentY = padding.top
-        val contentW = containerW - padding.horizontal
-        val contentH = containerH - padding.vertical
-
-        // 解析 flex 属性
-        val direction = style.getString(StyleProperty.FLEX_DIRECTION, "column")
-            .let { FlexDirection.fromKey(it) } ?: FlexDirection.COLUMN
-        val justify = style.getString(StyleProperty.JUSTIFY_CONTENT, "start")
-            .let { JustifyContent.fromKey(it) } ?: JustifyContent.START
-        val align = style.getString(StyleProperty.ALIGN_ITEMS, "start")
-            .let { AlignItems.fromKey(it) } ?: AlignItems.START
-        val gap = style.getInt(StyleProperty.GAP)
-
-        // 分离 flex 子项和 absolute 子项
-        val flexChildren = mutableListOf<IWidget>()
-        val absoluteChildren = mutableListOf<IWidget>()
-
-        widget.children.forEach { child ->
-            val posStr = child.style.getString(StyleProperty.POSITION, "")
-            if (posStr == "absolute") {
-                absoluteChildren.add(child)
-            } else {
-                flexChildren.add(child)
-            }
+        panel.children.forEach { child ->
+            if (isAbsolute(child)) layoutAbsoluteChild(child, width, height, percentH, result)
         }
 
-        // Flex 布局
-        layoutFlexChildren(
-            flexChildren, direction, justify, align, gap,
-            contentX, contentY, contentW, contentH, result
-        )
-
-        // Absolute 布局
-        absoluteChildren.forEach { child ->
-            layoutAbsoluteChild(child, containerW, containerH, result)
-        }
-
-        // 递归处理子容器
-        widget.children.forEach { child ->
+        panel.children.forEach { child ->
             if (child is PanelWidgetImpl) {
-                val rect = result.get(child)
-                if (rect != null) {
-                    layoutWidget(child, rect.x, rect.y, rect.width, rect.height, result)
+                val childPercentBase = if (isAbsolute(child)) percentH else contentPercentH
+                result.get(child)?.let {
+                    layoutPanel(child, it.width, it.height, definiteHeight(child, childPercentBase) != null, result)
                 }
             }
         }
     }
 
-    private fun layoutFlexChildren(
-        children: List<IWidget>,
-        direction: FlexDirection,
+    /**
+     * 自由摆放：子组件用 style 的 x/y，渲染器自己取尺寸。
+     * 子组件需要确定尺寸时（flex 容器、百分比宽高）才记录 rect，其余保持原样。
+     */
+    private fun layoutFreeform(panel: PanelWidgetImpl, width: Int, percentH: Int?, result: LayoutResult) {
+        panel.children.forEach { child ->
+            val needsRect = (child is PanelWidgetImpl && isFlex(child.style)) ||
+                isPercent(child.style, StyleProperty.WIDTH) ||
+                isPercent(child.style, StyleProperty.HEIGHT)
+            if (needsRect) {
+                val size = measure(child, null, width, percentH)
+                val x = child.style.getInt(StyleProperty.X)
+                val y = child.style.getInt(StyleProperty.Y)
+                result.put(child, LayoutRect(x, y, size.width, size.height))
+                if (child is PanelWidgetImpl) {
+                    layoutPanel(child, size.width, size.height, definiteHeight(child, percentH) != null, result)
+                }
+            } else if (child is PanelWidgetImpl) {
+                val styleH = child.style.getInt(StyleProperty.HEIGHT)
+                layoutPanel(child, child.style.getInt(StyleProperty.WIDTH), styleH, styleH > 0, result)
+            }
+        }
+    }
+
+    // region flex
+
+    private class FlexItem(
+        val widget: IWidget,
+        val margin: Edges,
+        val marginMain: Int,
+        val marginCross: Int,
+        val definiteCross: Int?,
+        /** 基准主轴尺寸：写了的尺寸，否则横排取不折行的宽度、竖排取在交叉宽度下量出的高度。 */
+        val base: Int,
+        /** 压缩下限 */
+        val minMain: Int,
+        val maxMain: Int,
+        val grow: Float,
+        val shrink: Float
+    ) {
+        var main = base
+        var cross = 0
+    }
+
+    /**
+     * 按 flex 排列 [panel] 的流内子组件，返回内容占用的尺寸。
+     * [contentW]/[contentH] 是内容区尺寸，null 表示不确定（测量自然尺寸时）；
+     * [percentH] 是子组件百分比高度的基准（容器高度按内容撑开时为 null，宽度的基准就是 [contentW]）；
+     * [result] 为 null 时只测量不记录，坐标以 ([originX], [originY]) 为内容区原点。
+     */
+    private fun flex(
+        panel: PanelWidgetImpl,
+        contentW: Int?,
+        contentH: Int?,
+        percentH: Int?,
+        result: LayoutResult?,
+        originX: Int,
+        originY: Int
+    ): MeasuredSize {
+        val style = panel.style
+        val isRow = direction(style) == FlexDirection.ROW
+        val justify = JustifyContent.fromKey(style.getString(StyleProperty.JUSTIFY_CONTENT, "start")) ?: JustifyContent.START
+        val align = AlignItems.fromKey(style.getString(StyleProperty.ALIGN_ITEMS, "start")) ?: AlignItems.START
+        val gap = style.getInt(StyleProperty.GAP)
+        val mainAvail = if (isRow) contentW else contentH
+        val crossAvail = if (isRow) contentH else contentW
+
+        val items = panel.children.filter { !isAbsolute(it) }.map { flexItem(it, isRow, contentW, contentH, percentH) }
+        if (items.isEmpty()) return MeasuredSize(0, 0)
+
+        val lines = if (isWrap(style) && mainAvail != null) breakLines(items, mainAvail, gap) else listOf(items)
+        if (mainAvail != null) lines.forEach { resolveFlexibleLengths(it, mainAvail, gap) }
+
+        // 主轴尺寸定了再量交叉尺寸：横排里被压窄的文字会折行变高
+        items.forEach { item ->
+            item.cross = item.definiteCross ?: if (isRow) {
+                heightAtWidth(item.widget, item.main, contentW, percentH)
+            } else {
+                measure(item.widget, crossAvail?.let { (it - item.marginCross).coerceAtLeast(0) }, contentW, percentH).width
+            }
+        }
+
+        // 每行的交叉尺寸：单行且容器交叉尺寸确定时占满容器（同 CSS），否则取该行最大的子项
+        val naturalLineCross = lines.map { line -> line.maxOf { it.cross + it.marginCross } }
+        val lineCross = if (lines.size == 1 && crossAvail != null) listOf(crossAvail) else naturalLineCross
+
+        if (align == AlignItems.STRETCH) {
+            lines.forEachIndexed { index, line ->
+                line.forEach { item ->
+                    if (item.definiteCross != null) return@forEach
+                    val stretched = (lineCross[index] - item.marginCross).coerceAtLeast(0)
+                    item.cross = if (isRow) {
+                        clampHeight(item.widget, stretched, percentH)
+                    } else {
+                        clampWidth(item.widget, stretched, contentW)
+                    }
+                }
+            }
+        }
+
+        var mainExtent = 0
+        var crossCursor = 0
+        lines.forEachIndexed { index, line ->
+            val used = line.sumOf { it.main + it.marginMain } + gap * (line.size - 1)
+            mainExtent = maxOf(mainExtent, used)
+            if (result != null) {
+                placeLine(line, isRow, justify, align, gap, ((mainAvail ?: used) - used).coerceAtLeast(0),
+                    crossCursor, lineCross[index], originX, originY, result)
+            }
+            crossCursor += lineCross[index] + gap
+        }
+        val crossExtent = naturalLineCross.sum() + gap * (lines.size - 1)
+        return if (isRow) MeasuredSize(mainExtent, crossExtent) else MeasuredSize(crossExtent, mainExtent)
+    }
+
+    private fun flexItem(child: IWidget, isRow: Boolean, contentW: Int?, contentH: Int?, percentH: Int?): FlexItem {
+        val style = child.style
+        val margin = Edges.parseMargin(style)
+        val marginMain = if (isRow) margin.horizontal else margin.vertical
+        val marginCross = if (isRow) margin.vertical else margin.horizontal
+        val definiteW = definiteWidth(child, contentW)?.let { clampWidth(child, it, contentW) }
+        val definiteH = definiteHeight(child, percentH)?.let { clampHeight(child, it, percentH) }
+        val definiteMain = if (isRow) definiteW else definiteH
+        val mainPercentBase = if (isRow) contentW else percentH
+        val crossAvail = if (isRow) contentH else contentW
+
+        val base = definiteMain ?: if (isRow) {
+            measure(child, null, contentW, percentH).width
+        } else {
+            measure(child, crossAvail?.let { (it - marginCross).coerceAtLeast(0) }, contentW, percentH).height
+        }
+        val explicitMin = style.getLength(if (isRow) StyleProperty.MIN_WIDTH else StyleProperty.MIN_HEIGHT, mainPercentBase)
+        val maxMain = style.getLength(if (isRow) StyleProperty.MAX_WIDTH else StyleProperty.MAX_HEIGHT, mainPercentBase)
+        // 压缩下限：写了 min 用 min；写了固定尺寸的不压；横排压到内容最窄宽度为止，竖排不压到内容以下
+        val floor = explicitMin ?: definiteMain ?: if (isRow) minOf(minContentWidth(child, contentW, percentH), base) else base
+
+        return FlexItem(
+            widget = child,
+            margin = margin,
+            marginMain = marginMain,
+            marginCross = marginCross,
+            definiteCross = if (isRow) definiteH else definiteW,
+            base = base,
+            minMain = floor,
+            maxMain = maxOf(maxMain ?: Int.MAX_VALUE, floor),
+            grow = style.getFloat(StyleProperty.FLEX_GROW, 0f).coerceAtLeast(0f),
+            shrink = style.getFloat(StyleProperty.FLEX_SHRINK, 1f).coerceAtLeast(0f)
+        )
+    }
+
+    /** flex-wrap：按基准尺寸依次放，放不下就开新行，每行至少一个。 */
+    private fun breakLines(items: List<FlexItem>, mainAvail: Int, gap: Int): List<List<FlexItem>> {
+        val lines = mutableListOf<List<FlexItem>>()
+        var current = mutableListOf<FlexItem>()
+        var used = 0
+        for (item in items) {
+            val outer = item.base + item.marginMain
+            if (current.isNotEmpty() && used + gap + outer > mainAvail) {
+                lines.add(current)
+                current = mutableListOf()
+                used = 0
+            }
+            used += if (current.isEmpty()) outer else gap + outer
+            current.add(item)
+        }
+        if (current.isNotEmpty()) lines.add(current)
+        return lines
+    }
+
+    /**
+     * CSS 的「解析弹性长度」：剩余空间按 flex-grow 分，不够时按 flex-shrink × 基准尺寸压，
+     * 碰到 min/max 的项冻结在边界上、剩下的重新分，直到没有越界。
+     */
+    private fun resolveFlexibleLengths(line: List<FlexItem>, mainAvail: Int, gap: Int) {
+        val inner = (mainAvail - gap * (line.size - 1) - line.sumOf { it.marginMain }).toFloat()
+        val baseTotal = line.sumOf { it.base }
+        if (inner == baseTotal.toFloat()) return
+        val growing = inner > baseTotal
+
+        val target = FloatArray(line.size) { line[it].base.toFloat() }
+        val clamped = FloatArray(line.size)
+        val frozen = BooleanArray(line.size) { (if (growing) line[it].grow else line[it].shrink) <= 0f }
+        while (true) {
+            var frozenSize = 0f
+            var unfrozenBase = 0f
+            var factorSum = 0f
+            var rawFactorSum = 0f
+            for (i in line.indices) {
+                val item = line[i]
+                if (frozen[i]) {
+                    frozenSize += target[i]
+                    continue
+                }
+                unfrozenBase += item.base
+                rawFactorSum += if (growing) item.grow else item.shrink
+                factorSum += if (growing) item.grow else item.shrink * item.base
+            }
+            if (factorSum <= 0f) break
+            var free = inner - frozenSize - unfrozenBase
+            // 系数之和不足 1 时只分出相应比例（flex-grow: 0.5 只占一半剩余空间）
+            if (rawFactorSum < 1f) free *= rawFactorSum
+
+            var violation = 0f
+            for (i in line.indices) {
+                if (frozen[i]) continue
+                val item = line[i]
+                val share = if (growing) item.grow / factorSum else item.shrink * item.base / factorSum
+                target[i] = item.base + free * share
+                clamped[i] = target[i].coerceIn(item.minMain.toFloat(), item.maxMain.toFloat())
+                violation += clamped[i] - target[i]
+            }
+            if (abs(violation) < 0.001f) {
+                for (i in line.indices) if (!frozen[i]) target[i] = clamped[i]
+                break
+            }
+            for (i in line.indices) {
+                if (frozen[i]) continue
+                val minViolated = clamped[i] > target[i]
+                val maxViolated = clamped[i] < target[i]
+                if ((violation > 0f && minViolated) || (violation < 0f && maxViolated)) {
+                    frozen[i] = true
+                    target[i] = clamped[i]
+                }
+            }
+        }
+
+        // 累计取整：整行加起来与分到的空间一致，不会因逐项取整多出或缺像素
+        var cumulative = 0f
+        var previous = 0
+        for (i in line.indices) {
+            cumulative += target[i]
+            val rounded = cumulative.roundToInt()
+            line[i].main = (rounded - previous).coerceAtLeast(0)
+            previous = rounded
+        }
+    }
+
+    private fun placeLine(
+        line: List<FlexItem>,
+        isRow: Boolean,
         justify: JustifyContent,
         align: AlignItems,
         gap: Int,
-        contentX: Int,
-        contentY: Int,
-        contentW: Int,
-        contentH: Int,
+        freeSpace: Int,
+        lineStart: Int,
+        lineCross: Int,
+        originX: Int,
+        originY: Int,
         result: LayoutResult
     ) {
-        if (children.isEmpty()) return
-
-        val isRow = direction == FlexDirection.ROW
-
-        // 计算每个子项在主轴方向上的尺寸
-        data class ChildSize(val main: Int, val cross: Int, val w: Int, val h: Int)
-
-        val sizes = children.map { child ->
-            val measured = measureWidget(child)
-            val cw = measured.width
-            val ch = measured.height
-            if (isRow) ChildSize(cw, ch, cw, ch) else ChildSize(ch, cw, cw, ch)
-        }
-
-        val totalMain = sizes.sumOf { it.main }
-        val totalGap = gap * (children.size - 1).coerceAtLeast(0)
-        val mainSpace = if (isRow) contentW else contentH
-        val crossSpace = if (isRow) contentH else contentW
-        val freeSpace = (mainSpace - totalMain - totalGap).coerceAtLeast(0)
-
         // 根据 justify-content 计算主轴起始偏移和间距
         var mainOffset: Int
         val extraGap: Int
-
         when (justify) {
             JustifyContent.START -> {
                 mainOffset = 0
@@ -210,51 +385,44 @@ object LayoutEngine {
             }
             JustifyContent.SPACE_BETWEEN -> {
                 mainOffset = 0
-                extraGap = if (children.size > 1) freeSpace / (children.size - 1) else 0
+                extraGap = if (line.size > 1) freeSpace / (line.size - 1) else 0
             }
             JustifyContent.SPACE_EVENLY -> {
-                val slots = children.size + 1
-                val evenSpace = freeSpace / slots
+                val evenSpace = freeSpace / (line.size + 1)
                 mainOffset = evenSpace
                 extraGap = evenSpace
             }
         }
 
-        children.forEachIndexed { index, child ->
-            val size = sizes[index]
-            val childMargin = Edges.parseMargin(child.style)
-
-            // 交叉轴对齐
+        line.forEach { item ->
+            val outerCross = item.cross + item.marginCross
             val crossOffset = when (align) {
-                AlignItems.START -> 0
-                AlignItems.CENTER -> (crossSpace - size.cross) / 2
-                AlignItems.END -> crossSpace - size.cross
-                AlignItems.STRETCH -> 0
+                AlignItems.START, AlignItems.STRETCH -> 0
+                AlignItems.CENTER -> (lineCross - outerCross) / 2
+                AlignItems.END -> lineCross - outerCross
             }
-
-            val stretchCross = if (align == AlignItems.STRETCH) crossSpace else size.cross
-
-            val x: Int
-            val y: Int
-            val w: Int
-            val h: Int
-
-            if (isRow) {
-                x = contentX + mainOffset + childMargin.left
-                y = contentY + crossOffset + childMargin.top
-                w = size.w
-                h = if (align == AlignItems.STRETCH && size.h == 0) stretchCross - childMargin.vertical else size.h
+            val margin = item.margin
+            val rect = if (isRow) {
+                LayoutRect(
+                    originX + mainOffset + margin.left,
+                    originY + lineStart + crossOffset + margin.top,
+                    item.main,
+                    item.cross
+                )
             } else {
-                x = contentX + crossOffset + childMargin.left
-                y = contentY + mainOffset + childMargin.top
-                w = if (align == AlignItems.STRETCH && size.w == 0) stretchCross - childMargin.horizontal else size.w
-                h = size.h
+                LayoutRect(
+                    originX + lineStart + crossOffset + margin.left,
+                    originY + mainOffset + margin.top,
+                    item.cross,
+                    item.main
+                )
             }
-
-            result.put(child, LayoutRect(x, y, w, h))
-            mainOffset += size.main + gap + extraGap + if (isRow) childMargin.horizontal else childMargin.vertical
+            result.put(item.widget, rect)
+            mainOffset += item.main + item.marginMain + gap + extraGap
         }
     }
+
+    // endregion
 
     private fun resolveAnchoredPosition(
         style: StyleRule,
@@ -280,153 +448,152 @@ object LayoutEngine {
         }
     }
 
+    /** 锚点定位的子组件按内容的自然尺寸（不随容器宽度折行），百分比相对容器整体尺寸。 */
     private fun layoutAbsoluteChild(
         child: IWidget,
         containerW: Int,
         containerH: Int,
+        percentH: Int?,
         result: LayoutResult
     ) {
-        val style = child.style
-        val measured = measureWidget(child)
-        val w = measured.width
-        val h = measured.height
-        val (x, y) = resolveAnchoredPosition(style, containerW, containerH, w, h)
-        result.put(child, LayoutRect(x, y, w, h))
+        val size = measure(child, null, containerW, percentH)
+        val (x, y) = resolveAnchoredPosition(child.style, containerW, containerH, size.width, size.height)
+        result.put(child, LayoutRect(x, y, size.width, size.height))
     }
+
+    // region 测量
 
     internal data class MeasuredSize(val width: Int, val height: Int)
 
-    internal fun measureWidget(widget: IWidget): MeasuredSize {
-        val style = widget.style
-        val explicitWidth = style.getInt(StyleProperty.WIDTH)
-        val explicitHeight = style.getInt(StyleProperty.HEIGHT)
+    /** 不受父容器约束的自然尺寸，用于没参与布局计算的组件补齐命中与裁切区域。 */
+    internal fun measureWidget(widget: IWidget): MeasuredSize = measure(widget, null, null, null)
 
-        return when (widget) {
-            is TextWidgetImpl -> measureText(widget, explicitWidth, explicitHeight)
-
-            is ImageWidgetImpl -> MeasuredSize(
-                width = explicitWidth.takeIf { it > 0 } ?: DEFAULT_IMAGE_SIZE,
-                height = explicitHeight.takeIf { it > 0 } ?: DEFAULT_IMAGE_SIZE
-            )
-
-            is ButtonWidgetImpl -> MeasuredSize(
-                width = explicitWidth.takeIf { it > 0 } ?: DEFAULT_BUTTON_WIDTH,
-                height = explicitHeight.takeIf { it > 0 } ?: DEFAULT_BUTTON_HEIGHT
-            )
-
-            is InputWidgetImpl -> MeasuredSize(
-                width = explicitWidth.takeIf { it > 0 } ?: DEFAULT_INPUT_WIDTH,
-                height = explicitHeight.takeIf { it > 0 } ?: DEFAULT_INPUT_HEIGHT
-            )
-
-            is SlotWidgetImpl -> MeasuredSize(
-                width = explicitWidth.takeIf { it > 0 } ?: DEFAULT_SLOT_SIZE,
-                height = explicitHeight.takeIf { it > 0 } ?: DEFAULT_SLOT_SIZE
-            )
-
-            is VanillaElementWidgetImpl -> MeasuredSize(
-                width = explicitWidth.takeIf { it > 0 } ?: widget.element?.naturalWidth ?: 0,
-                height = explicitHeight.takeIf { it > 0 } ?: widget.element?.naturalHeight ?: 0
-            )
-
-            is IconBarWidgetImpl -> MeasuredSize(
-                width = explicitWidth.takeIf { it > 0 } ?: widget.rowWidth,
-                height = explicitHeight.takeIf { it > 0 } ?: widget.iconHeight
-            )
-
-            is ProgressBarWidgetImpl -> MeasuredSize(
-                width = explicitWidth.takeIf { it > 0 } ?: ProgressBarWidgetImpl.DEFAULT_WIDTH,
-                height = explicitHeight.takeIf { it > 0 } ?: ProgressBarWidgetImpl.DEFAULT_HEIGHT
-            )
-
-            is PanelWidgetImpl -> measurePanel(widget, explicitWidth, explicitHeight)
-            else -> MeasuredSize(explicitWidth, explicitHeight)
-        }
+    /**
+     * [availW]：可用宽度上限，文字按它折行、auto 宽度的容器不超过它；null 表示不限。
+     * [cbW]/[cbH]：父容器内容区尺寸，百分比按它解析；null 表示不确定（百分比按未设置处理）。
+     */
+    private fun measure(widget: IWidget, availW: Int?, cbW: Int?, cbH: Int?): MeasuredSize {
+        val key = MemoKey(widget, availW, cbW, cbH)
+        memo?.get(key)?.let { return it }
+        val size = measureUncached(widget, availW, cbW, cbH)
+        memo?.put(key, size)
+        return size
     }
 
-    /** 多行文字：宽取最宽一行，高按行数；折行规则同 TextRenderer（[TextLines]）。 */
-    private fun measureText(widget: TextWidgetImpl, explicitWidth: Int, explicitHeight: Int): MeasuredSize {
-        if (explicitWidth > 0 && explicitHeight > 0) {
-            return MeasuredSize(explicitWidth, explicitHeight)
+    private fun measureUncached(widget: IWidget, availW: Int?, cbW: Int?, cbH: Int?): MeasuredSize {
+        val definiteW = definiteWidth(widget, cbW)?.let { clampWidth(widget, it, cbW) }
+        val definiteH = definiteHeight(widget, cbH)?.let { clampHeight(widget, it, cbH) }
+        val size = measureContent(widget, definiteW, definiteH, availW, cbW, cbH)
+        val width = clampWidth(widget, size.width, cbW)
+        val height = if (width != size.width && definiteH == null && (widget is TextWidgetImpl || widget is PanelWidgetImpl)) {
+            // min/max 改了宽度：文字与容器的高度随宽度变，按夹住后的宽度重量
+            measureContent(widget, width, null, width, cbW, cbH).height
+        } else {
+            size.height
+        }
+        return MeasuredSize(width, clampHeight(widget, height, cbH))
+    }
+
+    /** 宽度已由 flex 分配好时的高度。 */
+    private fun heightAtWidth(widget: IWidget, width: Int, cbW: Int?, cbH: Int?): Int {
+        definiteHeight(widget, cbH)?.let { return clampHeight(widget, it, cbH) }
+        return clampHeight(widget, measureContent(widget, width, null, width, cbW, cbH).height, cbH)
+    }
+
+    /** [width]/[height] 为已确定的尺寸（null = 按内容测量）。 */
+    private fun measureContent(
+        widget: IWidget,
+        width: Int?,
+        height: Int?,
+        availW: Int?,
+        cbW: Int?,
+        cbH: Int?
+    ): MeasuredSize = when (widget) {
+        is TextWidgetImpl -> measureText(widget, width, height, availW)
+
+        is ImageWidgetImpl -> MeasuredSize(width ?: DEFAULT_IMAGE_SIZE, height ?: DEFAULT_IMAGE_SIZE)
+
+        is ButtonWidgetImpl -> MeasuredSize(width ?: DEFAULT_BUTTON_WIDTH, height ?: DEFAULT_BUTTON_HEIGHT)
+
+        is InputWidgetImpl -> MeasuredSize(width ?: DEFAULT_INPUT_WIDTH, height ?: DEFAULT_INPUT_HEIGHT)
+
+        is SlotWidgetImpl -> MeasuredSize(width ?: DEFAULT_SLOT_SIZE, height ?: DEFAULT_SLOT_SIZE)
+
+        is VanillaElementWidgetImpl -> MeasuredSize(
+            width = width ?: widget.element?.naturalWidth ?: 0,
+            height = height ?: widget.element?.naturalHeight ?: 0
+        )
+
+        is IconBarWidgetImpl -> MeasuredSize(width ?: widget.rowWidth, height ?: widget.iconHeight)
+
+        is ProgressBarWidgetImpl -> MeasuredSize(
+            width = width ?: ProgressBarWidgetImpl.DEFAULT_WIDTH,
+            height = height ?: ProgressBarWidgetImpl.DEFAULT_HEIGHT
+        )
+
+        is PanelWidgetImpl -> measurePanel(widget, width, height, availW)
+        else -> MeasuredSize(width ?: 0, height ?: 0)
+    }
+
+    /**
+     * 多行文字：高按行数，折行规则同 TextRenderer（[TextLines]）。
+     * 发生了折行就占满折行宽度（同 CSS 的 fit-content），渲染时按 rect 宽度再折一次结果不变；没折行时宽取最宽一行。
+     */
+    private fun measureText(widget: TextWidgetImpl, width: Int?, height: Int?, availW: Int?): MeasuredSize {
+        if (width != null && height != null) {
+            return MeasuredSize(width, height)
         }
         val font = Minecraft.getInstance().font
-        val wrapWidth = TextLines.wrapWidth(widget.style)
+        val wrapWidth = TextLines.wrapWidth(widget.style, width ?: availW ?: 0)
         if (TextLines.isSingleLine(font, widget.text, wrapWidth)) {
             return MeasuredSize(
-                width = explicitWidth.takeIf { it > 0 } ?: font.width(widget.text),
-                height = explicitHeight.takeIf { it > 0 } ?: font.lineHeight
+                width = width ?: font.width(widget.text),
+                height = height ?: font.lineHeight
             )
         }
         val lines = TextLines.layout(font, widget.text, wrapWidth)
+        val wrapped = wrapWidth > 0 && lines.size > TextLines.split(widget.text).size
         return MeasuredSize(
-            width = explicitWidth.takeIf { it > 0 } ?: TextLines.width(font, lines),
-            height = explicitHeight.takeIf { it > 0 } ?: lines.size * font.lineHeight
+            width = width ?: if (wrapped) wrapWidth else TextLines.width(font, lines),
+            height = height ?: lines.size * font.lineHeight
         )
     }
 
-    private fun measurePanel(widget: PanelWidgetImpl, explicitWidth: Int, explicitHeight: Int): MeasuredSize {
-        if (explicitWidth > 0 && explicitHeight > 0) {
-            return MeasuredSize(explicitWidth, explicitHeight)
+    /** auto 宽度的 flex 容器：宽 = min(内容不折行时的宽, 可用宽)，高按这个宽度排出来的内容算。 */
+    private fun measurePanel(widget: PanelWidgetImpl, width: Int?, height: Int?, availW: Int?): MeasuredSize {
+        if (width != null && height != null) {
+            return MeasuredSize(width, height)
         }
 
         val style = widget.style
         val padding = Edges.parsePadding(style)
-        val hasLayoutProps = style.get(StyleProperty.DISPLAY) != null ||
-                style.get(StyleProperty.FLEX_DIRECTION) != null ||
-                style.get(StyleProperty.JUSTIFY_CONTENT) != null ||
-                style.get(StyleProperty.ALIGN_ITEMS) != null
-
-        val measuredContent = if (hasLayoutProps) {
-            measureFlexContent(widget)
-        } else {
-            measureFreeformContent(widget)
+        if (!isFlex(style)) {
+            val content = measureFreeformContent(widget, width, height)
+            return MeasuredSize(
+                width = width ?: content.width + padding.horizontal,
+                height = height ?: content.height + padding.vertical
+            )
         }
 
-        return MeasuredSize(
-            width = explicitWidth.takeIf { it > 0 } ?: measuredContent.width + padding.horizontal,
-            height = explicitHeight.takeIf { it > 0 } ?: measuredContent.height + padding.vertical
-        )
-    }
-
-    private fun measureFlexContent(widget: PanelWidgetImpl): MeasuredSize {
-        val style = widget.style
-        val direction = style.getString(StyleProperty.FLEX_DIRECTION, "column")
-            .let { FlexDirection.fromKey(it) } ?: FlexDirection.COLUMN
-        val gap = style.getInt(StyleProperty.GAP)
-        val isRow = direction == FlexDirection.ROW
-
-        var main = 0
-        var cross = 0
-        var count = 0
-
-        widget.children.forEach { child ->
-            if (child.style.getString(StyleProperty.POSITION, "") == "absolute") {
-                return@forEach
+        val innerH = height?.let { (it - padding.vertical).coerceAtLeast(0) }
+        if (width == null) {
+            val natural = flex(widget, null, innerH, innerH, null, 0, 0)
+            val naturalW = natural.width + padding.horizontal
+            if (availW == null || naturalW <= availW) {
+                return MeasuredSize(naturalW, height ?: natural.height + padding.vertical)
             }
-
-            val childSize = measureWidget(child)
-            val margin = Edges.parseMargin(child.style)
-            val childMain = if (isRow) childSize.width + margin.horizontal else childSize.height + margin.vertical
-            val childCross = if (isRow) childSize.height + margin.vertical else childSize.width + margin.horizontal
-
-            main += childMain
-            cross = maxOf(cross, childCross)
-            count++
         }
-
-        if (count > 1) {
-            main += gap * (count - 1)
-        }
-
-        return if (isRow) MeasuredSize(main, cross) else MeasuredSize(cross, main)
+        val resolvedW = width ?: availW!!.coerceAtLeast(0)
+        val content = flex(widget, (resolvedW - padding.horizontal).coerceAtLeast(0), innerH, innerH, null, 0, 0)
+        return MeasuredSize(resolvedW, height ?: content.height + padding.vertical)
     }
 
-    private fun measureFreeformContent(widget: PanelWidgetImpl): MeasuredSize {
+    private fun measureFreeformContent(widget: PanelWidgetImpl, cbW: Int?, cbH: Int?): MeasuredSize {
         var width = 0
         var height = 0
 
         widget.children.forEach { child ->
-            val childSize = measureWidget(child)
+            val childSize = measure(child, null, cbW, cbH)
             val x = child.style.getInt(StyleProperty.X)
             val y = child.style.getInt(StyleProperty.Y)
             val margin = Edges.parseMargin(child.style)
@@ -437,4 +604,71 @@ object LayoutEngine {
 
         return MeasuredSize(width, height)
     }
+
+    /** flex 横排压缩的下限宽度：文字压到最长的词，flex 容器按子项递归，其余组件不压。 */
+    private fun minContentWidth(widget: IWidget, cbW: Int?, cbH: Int?): Int {
+        val style = widget.style
+        style.getLength(StyleProperty.MIN_WIDTH, cbW)?.let { return it }
+        definiteWidth(widget, cbW)?.let { return clampWidth(widget, it, cbW) }
+        return when {
+            widget is TextWidgetImpl && !TextLines.isNoWrap(style) ->
+                TextLines.minContentWidth(Minecraft.getInstance().font, widget.text)
+            widget is PanelWidgetImpl && isFlex(style) -> {
+                val children = widget.children.filter { !isAbsolute(it) }
+                val mins = children.map { minContentWidth(it, null, null) + Edges.parseMargin(it.style).horizontal }
+                val content = if (direction(style) == FlexDirection.ROW && !isWrap(style)) {
+                    mins.sum() + style.getInt(StyleProperty.GAP) * (children.size - 1).coerceAtLeast(0)
+                } else {
+                    mins.maxOrNull() ?: 0
+                }
+                content + Edges.parsePadding(style).horizontal
+            }
+            else -> measure(widget, null, cbW, cbH).width
+        }
+    }
+
+    // endregion
+
+    // region 样式解析
+
+    private fun definiteWidth(widget: IWidget, cbW: Int?): Int? =
+        widget.style.getLength(StyleProperty.WIDTH, cbW)
+
+    private fun definiteHeight(widget: IWidget, cbH: Int?): Int? =
+        widget.style.getLength(StyleProperty.HEIGHT, cbH)
+
+    private fun clampWidth(widget: IWidget, value: Int, cbW: Int?): Int =
+        clamp(value, widget.style.getLength(StyleProperty.MIN_WIDTH, cbW), widget.style.getLength(StyleProperty.MAX_WIDTH, cbW))
+
+    private fun clampHeight(widget: IWidget, value: Int, cbH: Int?): Int =
+        clamp(value, widget.style.getLength(StyleProperty.MIN_HEIGHT, cbH), widget.style.getLength(StyleProperty.MAX_HEIGHT, cbH))
+
+    /** min 优先于 max（同 CSS）。 */
+    private fun clamp(value: Int, min: Int?, max: Int?): Int {
+        var result = value
+        if (max != null) result = minOf(result, max)
+        if (min != null) result = maxOf(result, min)
+        return result
+    }
+
+    /** 写了任一 flex 属性的容器按 flex 排列；单独写 gap 不触发。 */
+    private fun isFlex(style: StyleRule): Boolean =
+        style.get(StyleProperty.DISPLAY) != null ||
+            style.get(StyleProperty.FLEX_DIRECTION) != null ||
+            style.get(StyleProperty.JUSTIFY_CONTENT) != null ||
+            style.get(StyleProperty.ALIGN_ITEMS) != null ||
+            style.get(StyleProperty.FLEX_WRAP) != null
+
+    private fun direction(style: StyleRule): FlexDirection =
+        FlexDirection.fromKey(style.getString(StyleProperty.FLEX_DIRECTION, "column")) ?: FlexDirection.COLUMN
+
+    private fun isWrap(style: StyleRule): Boolean = style.getString(StyleProperty.FLEX_WRAP) == "wrap"
+
+    private fun isAbsolute(widget: IWidget): Boolean =
+        widget.style.getString(StyleProperty.POSITION, "") == "absolute"
+
+    private fun isPercent(style: StyleRule, property: StyleProperty): Boolean =
+        (style.get(property) as? String)?.trim()?.endsWith("%") == true
+
+    // endregion
 }

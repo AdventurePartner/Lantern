@@ -13,8 +13,14 @@ enum class StyleProperty(val key: String) {
     PLACEHOLDER_COLOR("placeholder-color"),
     OPACITY("opacity"),
     VISIBLE("visible"),
-    // text 写了 width 时默认按宽度折行，nowrap 关闭折行（换行符始终生效）
+    // text 按 width 或 flex 容器给的宽度折行，nowrap 关闭折行（换行符始终生效）
     WHITE_SPACE("white-space"),
+
+    // 宽高上下限：数值或百分比（相对父容器内容区）
+    MIN_WIDTH("min-width"),
+    MAX_WIDTH("max-width"),
+    MIN_HEIGHT("min-height"),
+    MAX_HEIGHT("max-height"),
 
     // Layout properties
     DISPLAY("display"),
@@ -22,6 +28,9 @@ enum class StyleProperty(val key: String) {
     FLEX_DIRECTION("flex-direction"),
     JUSTIFY_CONTENT("justify-content"),
     ALIGN_ITEMS("align-items"),
+    FLEX_WRAP("flex-wrap"),
+    FLEX_GROW("flex-grow"),
+    FLEX_SHRINK("flex-shrink"),
     GAP("gap"),
     ANCHOR("anchor"),
     OVERFLOW("overflow"),

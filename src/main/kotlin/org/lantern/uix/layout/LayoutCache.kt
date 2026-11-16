@@ -38,8 +38,12 @@ object LayoutCache {
             return existing.second
         }
 
+        return compute(root, key, width, height, offsetX, offsetY)
+    }
+
+    private fun compute(root: IWidget, key: Long, width: Int, height: Int, offsetX: Int, offsetY: Int): LayoutResult {
         val result = LayoutEngine.layout(root, width, height, offsetX, offsetY)
-        cache[root] = key to result
+        cache.put(root, key to result)?.second?.all()?.keys?.forEach { flatIndex.remove(it) }
 
         // 更新扁平索引
         result.all().forEach { (widget, rect) ->
@@ -48,6 +52,20 @@ object LayoutCache {
 
         return result
     }
+
+    /**
+     * 内容变了：按上次的可用尺寸与原点立即重算，命中检测不会落到没有 rect 的空窗期。
+     * 从未布局过的树什么也不做，下次渲染时自然会算。
+     */
+    fun relayout(root: IWidget) {
+        val key = cache[root]?.first ?: return
+        compute(root, key, keyWidth(key), keyHeight(key), keyOffsetX(key), keyOffsetY(key))
+    }
+
+    private fun keyWidth(key: Long): Int = ((key ushr 48) and 0xFFFFL).toInt()
+    private fun keyHeight(key: Long): Int = ((key ushr 32) and 0xFFFFL).toInt()
+    private fun keyOffsetX(key: Long): Int = ((key ushr 16) and 0xFFFFL).toInt()
+    private fun keyOffsetY(key: Long): Int = (key and 0xFFFFL).toInt()
 
     /**
      * 从扁平索引快速查找任意 widget 的布局坐标。

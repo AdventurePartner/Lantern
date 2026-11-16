@@ -30,7 +30,8 @@ object TextRenderer : IWidgetRenderer<TextWidgetImpl> {
         val text = HudStatTokens.resolve(widget.text)
         val colorHex = style.getString(StyleProperty.COLOR, "#ffffff")
         val color = ColorUtil.parseColor(colorHex)
-        val wrapWidth = TextLines.wrapWidth(style)
+        // 参与布局时按排出来的宽度折行（flex 容器给的宽度或写的 width），与布局测量一致
+        val wrapWidth = TextLines.wrapWidth(style, rect?.width)
 
         if (TextLines.isSingleLine(font, text, wrapWidth)) {
             val w = rect?.width ?: style.getInt(StyleProperty.WIDTH, font.width(text))

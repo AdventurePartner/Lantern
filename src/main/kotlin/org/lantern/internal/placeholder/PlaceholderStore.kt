@@ -1,5 +1,6 @@
 package org.lantern.internal.placeholder
 
+import org.lantern.uix.layout.LayoutCache
 import org.lantern.uix.widget.ITextHolder
 import org.lantern.uix.widget.IWidget
 import org.lantern.uix.IComponent
@@ -43,6 +44,8 @@ object PlaceholderStore {
             }
             binding.apply(resolved)
         }
+        // 文字长短变了：折行与 flex 排列跟着重算，后面的兄弟组件随之挪动
+        if (holders.isNotEmpty()) LayoutCache.relayout(rootWidget)
     }
 
     private fun collectBindings(component: IComponent, out: MutableList<Binding>) {
