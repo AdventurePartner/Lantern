@@ -11,17 +11,22 @@ object UixRenderContext {
     var hud: Boolean = false
         private set
 
-    /** 正在画的树能接收鼠标：gui、overlay；HUD 不接收鼠标，不画 resize 把手。 */
+    /** 正在画的树能接收鼠标：gui、overlay，以及聊天栏打开时的 show-in-chat HUD；其余 HUD 不画 resize 把手。 */
     val interactive: Boolean
-        get() = !hud
+        get() = !hud || hudInteractive
 
-    fun <T> inHud(block: () -> T): T {
+    private var hudInteractive = false
+
+    fun <T> inHud(interactive: Boolean = false, block: () -> T): T {
         val previous = hud
+        val previousInteractive = hudInteractive
         hud = true
+        hudInteractive = interactive
         try {
             return block()
         } finally {
             hud = previous
+            hudInteractive = previousInteractive
         }
     }
 }

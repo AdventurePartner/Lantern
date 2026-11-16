@@ -26,7 +26,8 @@ object UiConfigurations {
                 "huds/example.yml",
                 "huds/hotbar.yml.example",
                 "huds/vanilla_layout.yml.example",
-                "huds/custom_status.yml.example"
+                "huds/custom_status.yml.example",
+                "huds/chat_panel.yml.example"
             )
         )
         loadDir("screens", defaultResources = listOf("screens/example.yml", "screens/flex_resize.yml.example"))
@@ -66,6 +67,8 @@ object UiConfigurations {
         // z 轴深度：负值 = 背景层（物品之下），非负 = 顶层（默认 0）；数值越大渲染越靠前
         if (config.contains("index")) screen.addProperty("index", config.getInt("index"))
         if (config.getBoolean("cancel-vanilla-bg", false)) screen.addProperty("cancel-vanilla-bg", true)
+        // HUD 顶层在聊天栏打开时照常显示并接收鼠标（默认任何界面打开时隐藏）
+        if (config.getBoolean("show-in-chat", false)) screen.addProperty("show-in-chat", true)
         // 隐藏原版 HUD 元素（hotbar/health/...，all=全部）；接受列表或单个字符串
         val hideVanilla = config.getList("hide-vanilla")?.mapNotNull { v -> v?.toString() }
             ?: config.getString("hide-vanilla")?.let { listOf(it) }

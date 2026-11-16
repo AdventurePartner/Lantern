@@ -44,7 +44,8 @@ object FabricClientListener {
         val my = (client.mouseHandler.ypos() / scale).toInt()
 
         val leftDown = GLFW.glfwGetMouseButton(window, GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS
-        // 顶层 HUD 在任何界面打开时都不绘制（HudRenderer.renderTop），点击与悬停也不能穿透过去
+        // 顶层 HUD 在任何界面打开时都不绘制（HudRenderer.renderTop），点击与悬停也不能穿透过去；
+        // 聊天栏里的 show-in-chat HUD 走界面鼠标事件（ScreenPointerInput）
         if (client.screen != null) {
             wasMouseDown = leftDown
             return

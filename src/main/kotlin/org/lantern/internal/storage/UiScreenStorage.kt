@@ -14,7 +14,8 @@ enum class ScreenType { HUD, GUI, OVERLAY }
  * HUD 的两个渲染层（与 overlay 的 index 语义一致，数值越大越靠前）：
  * - [BASE]：index < 0，画进原版 HUD 图层栈（相机覆盖层之上、准星/快捷栏/聊天之下），
  *   可见性跟随原版 HUD（界面打开时仍绘制），不接收点击/悬停——替代原版元素的配置放这里；
- * - [TOP]：index >= 0（默认），画在全部原版 HUD 之上，任何界面打开时隐藏。
+ * - [TOP]：index >= 0（默认），画在全部原版 HUD 之上，任何界面打开时隐藏；
+ *   写了 `show-in-chat: true` 的在聊天栏打开时照常绘制，并能点击、拖拽。
  */
 enum class HudLayer { BASE, TOP }
 
@@ -30,7 +31,8 @@ data class UiScreenEntry(
     val matchScreen: String? = null,
     val index: Int = 0,
     val cancelVanillaBg: Boolean = false,
-    val hideVanilla: Set<VanillaHudElement> = emptySet()
+    val hideVanilla: Set<VanillaHudElement> = emptySet(),
+    val showInChat: Boolean = false
 )
 
 /**
@@ -58,6 +60,7 @@ object UiScreenStorage {
 
     private var hudBase: List<IWidget> = emptyList()
     private var hudTop: List<IWidget> = emptyList()
+    private var hudTopInChat: List<IWidget> = emptyList()
 
     private val loadedListeners = mutableListOf<() -> Unit>()
 
@@ -69,9 +72,10 @@ object UiScreenStorage {
         matchScreen: String? = null,
         index: Int = 0,
         cancelVanillaBg: Boolean = false,
-        hideVanilla: Set<VanillaHudElement> = emptySet()
+        hideVanilla: Set<VanillaHudElement> = emptySet(),
+        showInChat: Boolean = false
     ) {
-        screens[id] = UiScreenEntry(rootWidget, type, matchTitle, matchScreen, index, cancelVanillaBg, hideVanilla)
+        screens[id] = UiScreenEntry(rootWidget, type, matchTitle, matchScreen, index, cancelVanillaBg, hideVanilla, showInChat)
         rebuildCache()
     }
 
@@ -117,6 +121,9 @@ object UiScreenStorage {
     fun hudRoots(layer: HudLayer): List<IWidget> =
         if (layer == HudLayer.BASE) hudBase else hudTop
 
+    /** 聊天栏打开时照常绘制、接收鼠标的顶层 HUD（`show-in-chat: true`），按 index 升序。 */
+    fun hudRootsInChat(): List<IWidget> = hudTopInChat
+
     /**
      * 返回所有命中当前 Screen 的 overlay，按 index 升序排列
      * （数值越大越靠前=越晚画；稳定排序，同 index 保持下发顺序）。
@@ -161,6 +168,7 @@ object UiScreenStorage {
         byType.clear()
         hudBase = emptyList()
         hudTop = emptyList()
+        hudTopInChat = emptyList()
         VanillaHudVisibility.update(emptySet())
         VanillaHudPlacement.clear()
     }
@@ -176,6 +184,7 @@ object UiScreenStorage {
         val huds = screens.values.filter { it.type == ScreenType.HUD }.sortedBy { it.index }
         hudBase = huds.filter { it.index < 0 }.map { it.rootWidget }
         hudTop = huds.filter { it.index >= 0 }.map { it.rootWidget }
+        hudTopInChat = huds.filter { it.index >= 0 && it.showInChat }.map { it.rootWidget }
         VanillaHudVisibility.update(
             huds.flatMapTo(EnumSet.noneOf(VanillaHudElement::class.java)) { it.hideVanilla }
         )

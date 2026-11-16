@@ -82,7 +82,7 @@ class LanternFabric : ClientModInitializer {
             FabricClientListener.clearInputState()
         }
 
-        // 原版界面上的 overlay：按下/松开（拖动在渲染时按帧推进）
+        // 原版界面上的 overlay 与聊天栏里的 HUD：按下/松开（拖动在渲染时按帧推进）
         ScreenEvents.BEFORE_INIT.register { _, screen, _, _ ->
             ScreenMouseEvents.allowMouseClick(screen).register { scr, mouseX, mouseY, button ->
                 !ScreenPointerInput.press(scr, mouseX, mouseY, button)

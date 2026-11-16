@@ -1,0 +1,41 @@
+# 聊天栏打开时可操作的 HUD 示例：改名为 chat_panel.yml 后 /lantern 重载。
+#
+# show-in-chat: true —— 打开聊天栏时照常显示，这时鼠标是自由的：
+# 可以点里面的按钮、拖右下角的把手调整宽度（文字随宽度换行，面板高度跟着变）。
+# 关掉聊天栏后照常作为 HUD 显示（把手隐藏）；打开背包等其它界面时隐藏。
+# 点在 HUD 空白处不会挡住聊天栏原本的操作，聊天频道按钮优先于 HUD。
+#
+# 最外层没写宽高时铺满屏幕，所以面板放在里面一层，高度才会按内容撑开。
+id: chat_panel
+screen-type: hud
+show-in-chat: true
+
+root:
+  type: div
+  children:
+    - type: div
+      id: tracker
+      style:
+        x: 6
+        y: 6
+        width: 140
+        display: flex
+        align-items: stretch
+        gap: 4
+        padding: 6
+        background: "#A0000000"
+        resize: horizontal
+        min-width: 60
+        max-width: 300
+      children:
+        - type: text
+          text: "§e任务追踪"
+        - type: text
+          text: "前往东边的村庄，和铁匠对话，然后把找到的三块铁锭交给他。"
+          style:
+            color: "#dddddd"
+        - type: button
+          text: "收起聊天栏"
+          action: "close"
+          style:
+            height: 14

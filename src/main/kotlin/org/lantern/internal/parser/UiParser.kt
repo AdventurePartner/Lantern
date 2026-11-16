@@ -61,11 +61,12 @@ object UiParser {
             val index = screenObj.get("index")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0
             val cancelVanillaBg = screenObj.get("cancel-vanilla-bg")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false
             val hideVanilla = parseHideVanilla(id, screenObj.get("hide-vanilla"))
+            val showInChat = screenObj.get("show-in-chat")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false
             val styleSheet = screenObj.getAsJsonObject("styles")
                 ?.let { StyleSheet.fromJson(it) } ?: StyleSheet.EMPTY
             val rootObj = screenObj.getAsJsonObject("root") ?: return@forEach
             val rootWidget = parseNode(rootObj, styleSheet)
-            UiScreenStorage.put(id, rootWidget, screenType, matchTitle, matchScreen, index, cancelVanillaBg, hideVanilla)
+            UiScreenStorage.put(id, rootWidget, screenType, matchTitle, matchScreen, index, cancelVanillaBg, hideVanilla, showInChat)
         }
         VanillaHudPlacement.duplicates().forEach { element ->
             Lantern.logger.warn(

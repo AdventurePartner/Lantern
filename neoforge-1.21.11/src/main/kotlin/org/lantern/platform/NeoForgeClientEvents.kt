@@ -332,7 +332,7 @@ object NeoForgeClientEvents {
             event.isCanceled = true
             return
         }
-        // 原版界面上的 overlay：按下/松开（拖动在渲染时按帧推进）
+        // 原版界面上的 overlay 与聊天栏里的 HUD：按下/松开（拖动在渲染时按帧推进）
         if (ScreenPointerInput.press(event.screen, event.mouseX, event.mouseY, event.button)) {
             event.isCanceled = true
         }
@@ -350,7 +350,8 @@ object NeoForgeClientEvents {
         val mouseX = (client.mouseHandler.xpos() / scale).toInt()
         val mouseY = (client.mouseHandler.ypos() / scale).toInt()
         val leftDown = GLFW.glfwGetMouseButton(window, GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS
-        // 顶层 HUD 在任何界面打开时都不绘制（HudRenderer.renderTop），点击与悬停也不能穿透过去
+        // 顶层 HUD 在任何界面打开时都不绘制（HudRenderer.renderTop），点击与悬停也不能穿透过去；
+        // 聊天栏里的 show-in-chat HUD 走界面鼠标事件（ScreenPointerInput）
         if (client.screen != null) {
             wasMouseDown = leftDown
             return

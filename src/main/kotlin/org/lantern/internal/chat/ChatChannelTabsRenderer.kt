@@ -62,6 +62,9 @@ object ChatChannelTabsRenderer {
         return ChatChannelHandler.selectChannel(channelId)
     }
 
+    /** 鼠标在某个频道按钮上（只判断，不切换频道）。 */
+    fun isOver(mouseX: Int, mouseY: Int): Boolean = hitboxes.any { it.second.contains(mouseX, mouseY) }
+
     /** 悬停 > 选中 > 普通，逐级回退；单频道覆盖优先于全局。全部未配置时返回 null。 */
     private fun backgroundFor(
         style: ChatTabsStyle,

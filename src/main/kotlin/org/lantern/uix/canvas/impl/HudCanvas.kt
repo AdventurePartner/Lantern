@@ -15,14 +15,21 @@ class HudCanvas : BaseCanvas() {
         renderLayer(arg, UiScreenStorage.hudRoots(HudLayer.TOP))
     }
 
-    fun renderLayer(graphics: GuiGraphics, roots: List<IWidget>) {
+    /** 不接收鼠标时鼠标坐标传 0；[interactive] 为聊天栏打开时的 show-in-chat HUD。 */
+    fun renderLayer(
+        graphics: GuiGraphics,
+        roots: List<IWidget>,
+        mouseX: Int = 0,
+        mouseY: Int = 0,
+        interactive: Boolean = false
+    ) {
         width = graphics.guiWidth()
         height = graphics.guiHeight()
 
-        UixRenderContext.inHud {
+        UixRenderContext.inHud(interactive) {
             roots.forEach { rootWidget ->
                 LayoutCache.getOrCompute(rootWidget, width, height)
-                WidgetRendererRegistry.render(rootWidget, graphics, 0, 0, 0f)
+                WidgetRendererRegistry.render(rootWidget, graphics, mouseX, mouseY, 0f)
             }
         }
     }
