@@ -44,6 +44,7 @@ root:
 | `placeholders` | 要使用的变量插件文字，例如 `%player_name%` |
 | `update-interval` | 变量刷新间隔，单位是毫秒；不填时是 2000 |
 | `styles` | 复用外观，避免一段颜色和尺寸反复写，见[复用外观](styling.md#复用外观) |
+| `script` | 界面脚本（JavaScript），可以写 `scripts/` 里的文件名或直接写代码，见[界面脚本](scripting.md) |
 | `root` | 最外层内容 |
 
 ## 三种界面

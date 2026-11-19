@@ -135,6 +135,9 @@
 | `close` | 关闭当前弹出界面 |
 | `command:spawn` | 让玩家执行 `spawn` 指令，前面不用写 `/` |
 | `open:main_menu` | 打开另一个弹出界面 |
+| `script:buy` | 调用本界面[脚本](scripting.md)里的 `buy` 函数，参数是这个按钮 |
+
+界面脚本给按钮挂了点击处理（`on('click', ...)`）时，处理先执行；处理里调用了 `e.consume()` 就不再执行 `action`。
 
 按钮文字也可以用 `|` 或列表写成多行，多行文字在按钮里上下、左右居中。按钮不会按宽度自动折行，记得把 `height` 调够。
 
@@ -160,7 +163,8 @@ texture: "https://example.com/icon.png"
 
 ## 输入框 `input`
 
-适合放在弹出界面里。玩家点进去后可以输入文字，按回车会执行 `on-change`。
+适合放在弹出界面里。玩家点进去后可以输入文字，按回车会执行 `on-change`（写法同按钮的 `action`，
+`script:函数名` 时参数是这个输入框）。界面脚本还能监听每次输入（`input`）和回车（`submit`），见[界面脚本](scripting.md#组件事件)。
 
 ```yml
 - type: input

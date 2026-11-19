@@ -1,0 +1,280 @@
+# 界面脚本
+
+界面文件可以带一段 JavaScript 脚本，用来做 YAML 写不出来的交互：切换选项卡、按条件改文字和颜色、动态生成列表、和服务端插件来回传数据。
+
+脚本随界面一起下发，在玩家客户端上运行。进服、`/lantern reload` 时整个界面重建，脚本也重新执行一遍，之前的状态（变量、定时器、动态添加的组件）都会清空。
+
+完整示例见插件目录里的 `screens/script_demo.yml.example` 和 `scripts/script_demo.js`。
+
+## 写在哪里
+
+在界面文件里加 `script`：
+
+```yml
+id: shop
+screen-type: gui
+script: shop.js        # plugins/Lantern/scripts/shop.js
+root:
+  ...
+```
+
+| 写法 | 效果 |
+|---|---|
+| `script: shop.js` | 读 `plugins/Lantern/scripts/` 里的文件，可以带子目录，如 `shop/main.js` |
+| `script: \|` 加多行代码 | 直接写在界面文件里，适合几行的小脚本 |
+| `script:` 加列表 | 按顺序执行，共用同一组变量，适合把公共函数放在前面 |
+
+```yml
+script:
+  - lib/common.js
+  - shop.js
+  - |
+    console.log('shop 加载完了')
+```
+
+每个界面的脚本互相独立：在 A 界面里定义的变量和函数，B 界面看不到。
+
+## 第一个脚本
+
+```yml
+id: counter
+screen-type: gui
+script: counter.js
+root:
+  type: div
+  style: { display: flex, justify-content: center, align-items: center }
+  children:
+    - type: div
+      style: { display: flex, gap: 4, padding: 8, background: "#E0101018" }
+      children:
+        - { type: text, id: label, text: "点了 0 次" }
+        - { type: button, id: plus, text: "+1", style: { width: 40, height: 14 } }
+```
+
+```js
+// scripts/counter.js
+let count = 0;
+const label = ui.find('label');
+
+ui.find('plus').on('click', () => {
+  count++;
+  label.text = `点了 ${count} 次`;
+});
+```
+
+组件要写 `id` 才能被脚本找到。
+
+## 查找和修改组件
+
+`ui.find('id')` 返回本界面里第一个 `id` 相同的组件，找不到时是 `null`。同一个组件每次拿到的都是同一个对象，可以用 `===` 比较，也可以在上面存自己的数据（如 `row.itemId = 3`）。
+
+| 属性 | 说明 |
+|---|---|
+| `id`、`type` | 节点的 `id` 和类型（只读） |
+| `text` | 文字和按钮的文字 |
+| `tooltip` | 鼠标提示 |
+| `texture` | 图片的贴图 |
+| `value`、`placeholder` | 输入框的内容和提示文字 |
+| `action` | 按钮的 `action`，输入框的 `on-change` |
+| `visible` | `false` 隐藏，仍占位置 |
+| `display` | `'none'` 隐藏且不占位置，`'flex'` 自动排列，`''` 删掉这项 |
+| `width`、`height` | 读：当前实际大小；写：固定成这个大小（优先于样式），写 `null` 恢复按样式 |
+| `rect` | 在屏幕上的区域 `{x, y, width, height}`（只读） |
+| `style` | 样式，见下 |
+| `parent`、`children` | 父组件和子组件列表（只读） |
+| `hovered`、`focused` | 鼠标是否停在上面、输入框是否正在输入（只读） |
+
+样式按名字读写，`font-size` 和 `fontSize` 两种写法都行：
+
+```js
+const box = ui.find('box');
+box.style.background = '#80ff0000';
+box.style['flex-direction'] = 'row';
+box.style.set('padding', 6);
+box.style.remove('width');                 // 回到默认
+box.style = { color: '#ffffff', gap: 2 };  // 一次写多个
+```
+
+改了文字、样式、大小后，排列在本次脚本执行完时统一重算，后面的内容会跟着挪动。
+
+## 组件事件
+
+```js
+ui.find('buy').on('click', (e) => {
+  e.consume();          // 不再执行按钮的 action
+});
+```
+
+| 事件 | 什么时候 | 回调参数 |
+|---|---|---|
+| `click` | 鼠标按下 | 鼠标事件 |
+| `pointerdown` | 鼠标按下（先于 `click`） | 鼠标事件 |
+| `pointerdrag` | 按住拖动，每帧一次 | 鼠标事件，带 `dx`、`dy` |
+| `pointerup` | 松开 | 鼠标事件 |
+| `enter`、`leave` | 鼠标移入、移出 | 鼠标事件 |
+| `input` | 输入框每次输入或删除字符 | 新的内容 |
+| `submit` | 输入框按回车（先于 `on-change`） | 内容 |
+
+鼠标事件有 `x`、`y`（相对组件左上角）、`button`（0 左键，1 右键）、`dx`、`dy`、`target`（组件）和 `consume()`。
+
+- 想收到 `pointerdrag` / `pointerup`，要在 `pointerdown` 里调用 `e.consume()`，之后即使鼠标移出组件也会一直收到。
+- `on` 可以对同一个事件挂多个回调；`off('click', 回调)` 取消一个，`off('click')` 全部取消。
+- 回调里的 `this` 是这个组件。
+
+也可以不写 `on`，直接在 YAML 里让按钮调用脚本函数：
+
+```yml
+- type: button
+  text: "购买"
+  action: "script:buy"
+```
+
+```js
+function buy(button) {
+  server.send('buy', { item: button.id });
+}
+```
+
+## 界面事件
+
+```js
+ui.on('open', () => { ... });
+```
+
+| 事件 | gui | overlay | hud |
+|---|---|---|---|
+| `open` | 界面打开时 | 它贴着的原版界面打开时 | 不触发 |
+| `close` | 界面关闭时 | 原版界面关闭时 | 不触发 |
+| `tick` | 打开期间每 tick（1 秒 20 次） | 打开期间每 tick | 一直每 tick |
+| `placeholders` | 界面的变量刷新后 | 同左 | 同左 |
+
+`ui.isOpen` 表示界面现在是否打开。
+
+## 增删组件
+
+`ui.create` 新建组件，写法和 YAML 节点一样（`style-ref` 用本界面的 `styles`），建好后用 `append` 放进某个 `panel` / `div`：
+
+```js
+const list = ui.find('list');
+const row = ui.create({
+  type: 'div',
+  style: { display: 'flex', 'flex-direction': 'row', gap: 4 },
+  children: [
+    { type: 'text', text: '钻石剑', style: { 'flex-grow': 1 } },
+    { type: 'button', text: '删除', style: { width: 30, height: 12 } }
+  ]
+});
+row.children[1].on('click', () => row.remove());
+list.append(row);
+```
+
+| 方法 | 说明 |
+|---|---|
+| `parent.append(组件)` | 放到最后；组件原来在别处时会被移过来 |
+| `parent.insert(位置, 组件)` | 放到第几个（从 0 数） |
+| `组件.remove()` | 从界面上删掉 |
+| `parent.clear()` | 删掉全部子组件 |
+| `组件.find('id')` | 在它里面找组件 |
+| `组件.click()` | 模拟点一下 |
+| `输入框.focus()`、`blur()` | 让输入框开始、结束输入 |
+
+动态添加的 `vanilla` 节点不会摆放原版 HUD 元素，这类节点请写在 YAML 里。
+
+## 定时器
+
+```js
+const id = setInterval(() => { ... }, 1000);
+setTimeout(() => clearInterval(id), 10000);
+```
+
+时间单位是毫秒，按客户端 tick（50 毫秒）推进，最短 1 tick。定时器不管界面是否打开都会跑；只想在打开时刷新，用 `ui.on('tick', ...)`。
+
+## 玩家状态和变量
+
+`player` 是本地玩家的状态，只读：
+
+| 属性 | 说明 |
+|---|---|
+| `name`、`uuid` | 名字、UUID |
+| `health`、`maxHealth`、`absorption` | 血量、最大血量、伤害吸收 |
+| `food`、`saturation` | 饥饿值、饱和度 |
+| `armor`、`armorToughness` | 护甲值、盔甲韧性 |
+| `air`、`maxAir` | 氧气 |
+| `level`、`expProgress` | 等级、当前等级的经验进度（0~1） |
+| `x`、`y`、`z`、`yaw`、`pitch` | 位置和朝向 |
+
+界面 `placeholders` 里声明的变量（如 `%vault_eco_balance%`）用 `ui.placeholder('%vault_eco_balance%')` 读，刷新时触发 `placeholders` 事件。只能读声明过的变量。
+
+脚本改过的文字不再随变量刷新：文字里原本带 `%变量%` 的组件，一旦被脚本写了 `text`，就由脚本负责。
+
+## 与服务端通信
+
+脚本发给服务端：
+
+```js
+server.send('buy', { item: 'diamond_sword', count: 1 });
+```
+
+服务端插件监听 `LanternUiScriptEvent`，回复用 `NetworkHandler.sendUiScriptMessage`：
+
+```kotlin
+import org.lantern.network.NetworkHandler
+import org.lantern.ui.LanternUiScriptEvent
+
+@EventHandler
+fun onUiScript(event: LanternUiScriptEvent) {
+    if (event.screenId != "shop" || event.name != "buy") return
+    val item = event.data.asJsonObject.get("item")?.asString ?: return
+    // 先检查玩家能不能买：消息内容是客户端发来的，不能直接相信
+    val reply = JsonObject().apply { addProperty("message", "购买成功") }
+    NetworkHandler.sendUiScriptMessage(event.player, "shop", "bought", reply)
+}
+```
+
+没有附属插件时，也可以用命令（配合 keys.yml、MythicMobs 等）发给脚本：
+
+```
+/lantern uisend Steve shop bought {"message":"购买成功"}
+```
+
+脚本里接收：
+
+```js
+server.on('bought', (data) => {
+  ui.find('tip').text = data.message;
+});
+```
+
+- 消息名最长 64 字，数据转成 JSON 后不超过约 32 KB。
+- `server.send` 和 `ui.command` 每秒各最多 10 次，超过会报错。
+- 服务端只接受它加载过的界面发来的消息；数据可以是任意 JSON，插件里要自己校验。
+- 服务端推送不管界面是否打开，脚本都会收到。
+
+## 其它
+
+| 写法 | 说明 |
+|---|---|
+| `ui.id` | 本界面的 id |
+| `ui.root` | 最外层组件 |
+| `ui.open('id')`、`ui.close()` | 打开另一个弹出界面、关闭当前界面 |
+| `ui.command('spawn')` | 让玩家执行指令；和按钮的 `command:` 不同，不会顺带关闭界面 |
+| `ui.screen('id')` | 别的界面，有 `find`、`root`、`isOpen` |
+| `console.log(...)`、`warn`、`error` | 输出到客户端日志 `logs/latest.log` |
+
+## 语法与限制
+
+脚本由 Rhino 引擎执行，支持 ES5 和常用的新语法：`let` / `const`、箭头函数、模板字符串、解构、默认参数、`**`、`??`、`?.`、对象展开 `{...a}`、数组展开 `[...a]`、`Map` / `Set`、`Promise`。
+
+不支持或和浏览器不一样的地方：
+
+- 不支持 `class`、`async` / `await`、`import`、函数调用展开 `f(...args)`（用 `f.apply(null, args)`）、解构里的 `...rest`；
+- `for (const x of 列表)`、`for (const k in 对象)` 会报语法错误，改用 `let` 或 `var`；
+- `for (let i = 0; ...)` 里的 `i` 不是每轮一份：循环里创建的回调全都拿到循环结束时的值。要在循环里挂事件，用 `列表.forEach((x, i) => ...)`。
+
+为了保护玩家，脚本运行在沙箱里：
+
+- 只能用本页列出的对象，碰不到 Java、文件和网络；
+- 一次执行（加载、一次回调、一次定时器）超过 0.1 秒（加载 0.5 秒）会被打断，通常是写了死循环；
+- 每个界面最多 64 个定时器、`ui.create` 最多建 4096 个组件。
+
+脚本出错时会在客户端 `logs/latest.log` 里记一行 `[Lantern/Script]`，写明界面、文件、行号和原因，不会影响游戏。同一个界面累计出错 20 次后停用它的脚本，重新下发界面（`/lantern reload` 或重进服务器）后恢复。

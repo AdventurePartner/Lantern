@@ -10,6 +10,7 @@
 |---|---|
 | `lantern.reload` | `/lantern reload` |
 | `lantern.open` | `/lantern open` |
+| `lantern.uisend` | `/lantern uisend` |
 | `lantern.give` | `/lantern give` |
 | `lantern.anim` | `/lantern anim`、`/lantern var` |
 | `lantern.skill` | `/lantern skill` |
@@ -29,6 +30,7 @@
 |---|---|
 | `/lantern reload` | 重新读取所有 Lantern 配置，并推送给在线玩家 |
 | `/lantern open <界面名> [玩家]` | 给自己（或指定玩家）打开一个弹出界面 |
+| `/lantern uisend <玩家> <界面名> <事件名> [JSON]` | 给玩家客户端的[界面脚本](../ui/scripting.md#与服务端通信)发一条消息，脚本里用 `server.on(事件名, ...)` 接收 |
 | `/lantern give <方块名> [玩家] [数量]` | 给自己（或指定玩家）自定义方块物品，数量限制在 1 到 64 |
 | `/lantern wardrobe [玩家]` | 打开衣柜界面，玩家在里面自己挑外观（见[衣柜](../player/wardrobe.md)） |
 

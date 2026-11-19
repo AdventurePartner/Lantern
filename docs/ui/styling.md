@@ -13,7 +13,8 @@
 | `background` | 背景，所有组件通用，写法见下 |
 | `border-color` | 输入框边框颜色 |
 | `placeholder-color` | 输入框提示文字颜色 |
-| `visible` | 是否显示，`true` 或 `false` |
+| `visible` | 是否显示，`true` 或 `false`；隐藏后仍占着位置 |
+| `display` | 写 `none` 时隐藏且不占位置，自动排列里后面的内容会补上来（选项卡、折叠面板常用）；写 `flex` 开启[自动排列](#自动排列) |
 | `overflow` | 写 `hidden` 时裁掉超出自己区域的部分，见[裁掉超出部分](#裁掉超出部分) |
 | `white-space` | 写 `nowrap` 时文字不自动折行（换行符照常生效），见[多行文字](components.md#多行文字) |
 | `resize` | 让玩家拖右下角调整大小，见[拖拽调整大小](components.md#拖拽调整大小-resize) |
@@ -109,6 +110,8 @@ style:
 - `gap` 单独写不触发自动排列，需要 `display: flex`（或写任一 flex 设置）；flex 子项的 `x`/`y` 不生效，
   要用 `margin-top` / `margin-left` 微调。
 - 写了 `position: absolute` 的内容不参与排列，按 `anchor` 贴边，大小按自己的内容算（文字不会随面板换行）。
+- `display: none` 的内容不画、点不到，也不占位置；`visible: false` 只是不画，位置还留着。
+  `display: none` 的面板本身不按自动排列算，要显示时把它改回 `display: flex`（例如在[界面脚本](scripting.md)里切换）。
 - 没有自动排列的面板里，内容按 `x`/`y` 自由摆放，不会随面板大小变化。
 
 ## 百分比宽高
