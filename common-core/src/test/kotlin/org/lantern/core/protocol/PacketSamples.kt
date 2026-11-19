@@ -124,6 +124,23 @@ object PacketSamples {
             it.add("images", images)
         },
         23 to obj { it.addProperty("action", "clear") },
+        24 to obj {
+            it.addProperty("screen-id", "shop")
+            it.addProperty("event", "stock")
+            it.add("data", obj { data ->
+                data.addProperty("item", "diamond_sword")
+                data.addProperty("left", 3)
+                val tags = JsonArray()
+                tags.add("sale")
+                tags.add(1.5)
+                data.add("tags", tags)
+            })
+        },
+        // 不带数据（data 为 null 时 Gson 不写这个键）
+        24 to obj {
+            it.addProperty("screen-id", "shop")
+            it.addProperty("event", "refresh")
+        },
         99 to obj { it.addProperty("full", false) }
     )
 

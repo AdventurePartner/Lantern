@@ -27,6 +27,13 @@ data class AnimationEventC2SPacket(
     val event: String
 )
 
+/** 界面脚本 `server.send(name, data)`；[data] 是 JSON 文本，没带数据时为 `null` */
+data class UiScriptC2SPacket(
+    val screenId: String,
+    val name: String,
+    val data: String
+)
+
 /**
  * 客户端 lantern:main 解码器，每个连接一份（断线时 [clear]）。
  *
@@ -234,13 +241,13 @@ class MainPayloadDecoder {
  *   0x7F        协议版本：varint 版本号，格式永远不变
  * 包体：有字段表的包按 [PacketSchemas] 逐字段写，其余整包走 [BinaryJson]。
  *
- * C2S 帧沿用原格式：1 键盘、3 动画事件
+ * C2S 帧沿用原格式：1 键盘、3 动画事件、4 界面脚本消息
  */
 object LanternProtocol {
     const val CHANNEL_MAIN = "lantern:main"
 
     /** 线上格式或 [PacketSchemas] 有任何改动都要加一 */
-    const val PROTOCOL_VERSION = 2
+    const val PROTOCOL_VERSION = 3
     /** 第一版：type 0 + int packetId + JSON 文本 */
     const val LEGACY_JSON_PROTOCOL_VERSION = 1
 
@@ -251,6 +258,10 @@ object LanternProtocol {
 
     const val C2S_KEYBOARD_PACKET_TYPE = 1
     const val C2S_ANIMATION_EVENT_PACKET_TYPE = 3
+    const val C2S_UI_SCRIPT_PACKET_TYPE = 4
+
+    /** 界面脚本消息里 JSON 数据的上限（UTF-8 字节），整帧仍在一条插件消息之内 */
+    const val MAX_UI_SCRIPT_DATA_BYTES = 32 * 1024 - 512
 
     /** 超过这个大小的帧要分片（Bukkit 插件消息上限） */
     const val MAX_FRAME_BYTES = 32766
@@ -445,4 +456,43 @@ object LanternProtocol {
             null
         }
     }
+
+    /** 超出长度上限时返回 null，由调用方丢弃（脚本侧已先按同样的上限报错） */
+    fun encodeUiScriptC2S(screenId: String, name: String, data: String): ByteArray? {
+        if (screenId.length !in 1..MAX_UI_SCRIPT_ID_CHARS || name.length !in 1..MAX_UI_SCRIPT_NAME_CHARS) return null
+        val dataBytes = data.toByteArray(Charsets.UTF_8)
+        if (dataBytes.size > MAX_UI_SCRIPT_DATA_BYTES) return null
+        val output = ByteArrayOutputStream()
+        DataOutputStream(output).use { out ->
+            out.writeByte(C2S_UI_SCRIPT_PACKET_TYPE)
+            out.writeUTF(screenId)
+            out.writeUTF(name)
+            out.writeInt(dataBytes.size)
+            out.write(dataBytes)
+        }
+        return output.toByteArray()
+    }
+
+    fun decodeUiScriptC2S(data: ByteArray): UiScriptC2SPacket? {
+        if (data.isEmpty()) return null
+        return try {
+            DataInputStream(ByteArrayInputStream(data)).use { input ->
+                if (input.readByte().toInt() != C2S_UI_SCRIPT_PACKET_TYPE) return null
+                val screenId = input.readUTF()
+                if (screenId.length !in 1..MAX_UI_SCRIPT_ID_CHARS) return null
+                val name = input.readUTF()
+                if (name.length !in 1..MAX_UI_SCRIPT_NAME_CHARS) return null
+                val length = input.readInt()
+                if (length !in 0..MAX_UI_SCRIPT_DATA_BYTES || length > input.available()) return null
+                val bytes = ByteArray(length)
+                input.readFully(bytes)
+                UiScriptC2SPacket(screenId, name, String(bytes, Charsets.UTF_8))
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    const val MAX_UI_SCRIPT_ID_CHARS = 128
+    const val MAX_UI_SCRIPT_NAME_CHARS = 64
 }

@@ -41,9 +41,10 @@ class LanternProtocolTest {
         val decoder = MainPayloadDecoder()
 
         assertTrue(decoder.decode(keyFrame("k")).isEmpty())
-        val packets = decoder.decode(byteArrayOf(LanternProtocol.PROTOCOL_INFO_PACKET_ID.toByte(), 3))
+        val otherVersion = LanternProtocol.PROTOCOL_VERSION + 1
+        val packets = decoder.decode(byteArrayOf(LanternProtocol.PROTOCOL_INFO_PACKET_ID.toByte(), otherVersion.toByte()))
 
-        assertEquals(3, packets.single().payload.get("version").asInt)
+        assertEquals(otherVersion, packets.single().payload.get("version").asInt)
         assertTrue(decoder.decode(keyFrame("k")).isEmpty())
     }
 
@@ -269,6 +270,32 @@ class LanternProtocolTest {
             AnimationEventC2SPacket("5f1c3a2e-8b4d-4c1a-9e2f-0a1b2c3d4e5f", "翻滚", "request:forward_left"),
             LanternProtocol.decodeAnimationEventC2S(encoded)
         )
+    }
+
+    @Test
+    fun `ui script message round trips`() {
+        val encoded = LanternProtocol.encodeUiScriptC2S("shop", "buy", """{"item":"钻石剑","count":2}""")
+
+        assertEquals(
+            UiScriptC2SPacket("shop", "buy", """{"item":"钻石剑","count":2}"""),
+            LanternProtocol.decodeUiScriptC2S(encoded!!)
+        )
+    }
+
+    @Test
+    fun `ui script message rejects oversized fields`() {
+        assertNull(LanternProtocol.encodeUiScriptC2S("", "buy", "null"))
+        assertNull(LanternProtocol.encodeUiScriptC2S("shop", "x".repeat(65), "null"))
+        assertNull(LanternProtocol.encodeUiScriptC2S("shop", "buy", "\"" + "x".repeat(LanternProtocol.MAX_UI_SCRIPT_DATA_BYTES) + "\""))
+
+        val output = ByteArrayOutputStream()
+        DataOutputStream(output).use { data ->
+            data.writeByte(LanternProtocol.C2S_UI_SCRIPT_PACKET_TYPE)
+            data.writeUTF("shop")
+            data.writeUTF("buy")
+            data.writeInt(Int.MAX_VALUE)
+        }
+        assertNull(LanternProtocol.decodeUiScriptC2S(output.toByteArray()))
     }
 
     private fun incompressiblePayload(): JsonObject {

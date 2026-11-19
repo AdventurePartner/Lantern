@@ -144,6 +144,7 @@ internal object PacketSchemas {
         ),
         21 to record(str("id"), list("locks", FieldType.Str), int("durationMs"), bool("clear")),
         23 to record(choice("action", "spawn", "remove", "clear"), tree("images")),
+        24 to record(str("screen-id"), str("event"), tree("data")),
         99 to record(bool("full"))
     )
 
