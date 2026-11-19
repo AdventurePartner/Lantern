@@ -287,6 +287,8 @@ object NeoForgeClientEvents {
         AnimationHost.tickLocalPlayer()
         // 翻滚等动作的位移逐 tick 驱动，与动画同步收尾；服务端开 GUI 时也不能停在半路
         org.lantern.action.PlayerActionStore.tickDash()
+        // 界面脚本的定时器与 tick 回调（GuiCanvas 打开时也要跑）
+        org.lantern.uix.script.ScriptRuntime.tick()
         if (client.screen is GuiCanvas) {
             wasMouseDown = false
             return

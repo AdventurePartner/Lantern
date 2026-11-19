@@ -65,4 +65,11 @@ object PacketNetwork {
             )
         }
     }
+
+    /** C2S 界面脚本消息（type 4，整帧已编码），由 NetworkParser.uiScriptSender 调用 */
+    fun sendUiScriptFrame(frame: ByteArray): Boolean {
+        if (!ClientPlayNetworking.canSend(LanternMainPacket.TYPE)) return false
+        ClientPlayNetworking.send(LanternMainPacket(frame))
+        return true
+    }
 }

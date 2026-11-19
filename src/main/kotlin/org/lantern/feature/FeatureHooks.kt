@@ -14,6 +14,7 @@ import org.lantern.core.camera.CameraControl
 import org.lantern.core.input.InputLockStore
 import org.lantern.internal.network.NetworkParser
 import org.lantern.model.handler.AnimationControlHandler
+import org.lantern.uix.script.ScriptRuntime
 
 /**
  * Fabric 1.21.1 / NeoForge 1.21.1 / Forge 1.20.1 共用的可选能力注册：把 NetworkParser 的
@@ -23,7 +24,9 @@ import org.lantern.model.handler.AnimationControlHandler
  */
 object FeatureHooks {
 
-    fun register(animationEventSender: (UUID, String, String) -> Unit) {
+    fun register(animationEventSender: (UUID, String, String) -> Unit, uiScriptSender: (ByteArray) -> Boolean) {
+        // C2S 4 界面脚本 server.send
+        NetworkParser.uiScriptSender = uiScriptSender
         // packet 15 播控，以及播完 / 缺失 / 动作请求的 C2S 回报
         NetworkParser.animationControlHandler =
             { uuid, action, animation, transition, loop, speed, seek, uninterruptible, toCombat, library, seq, exit ->
@@ -56,13 +59,14 @@ object FeatureHooks {
 
     /**
      * 每客户端 tick（不受 GuiCanvas 打开与否影响）：播控重试、第一人称下本地玩家的动画驱动、
-     * 翻滚位移，以及动作按键轮询（界面打开时它自己跳过）
+     * 翻滚位移，动作按键轮询（界面打开时它自己跳过），以及界面脚本的定时器与 tick 回调
      */
     fun onClientTick(client: Minecraft) {
         AnimationControlHandler.tick()
         AnimationHost.tickLocalPlayer()
         PlayerActionStore.tickDash()
         PlayerActionInput.poll(client)
+        ScriptRuntime.tick()
     }
 
     fun onDisconnect() {

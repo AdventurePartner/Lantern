@@ -21,7 +21,10 @@ object PlaceholderStore {
     /** screenId → list of (templateText, setter) */
     private val bindings = mutableMapOf<String, MutableList<Binding>>()
 
-    private class Binding(val template: String, val apply: (String) -> Unit)
+    /** screenId → 最近一次下发的取值（界面脚本 `ui.placeholder` 读它） */
+    private val latest = mutableMapOf<String, Map<String, String>>()
+
+    private class Binding(val owner: IWidget, val template: String, val apply: (String) -> Unit)
 
     /**
      * Apply placeholder values to all text / button texts and tooltips in the given screen.
@@ -31,6 +34,7 @@ object PlaceholderStore {
      * @param values     resolved placeholder map, e.g. {"%player_name%" → "Steve"}
      */
     fun update(screenId: String, rootWidget: IWidget, values: Map<String, String>) {
+        latest[screenId] = HashMap(values)
         val holders = bindings.getOrPut(screenId) {
             mutableListOf<Binding>().also { list ->
                 collectBindings(rootWidget, list)
@@ -48,12 +52,23 @@ object PlaceholderStore {
         if (holders.isNotEmpty()) LayoutCache.relayout(rootWidget)
     }
 
+    /** 界面最近一次收到的变量值；没声明或还没刷新过时为 null。 */
+    fun valueOf(screenId: String, key: String): String? = latest[screenId]?.get(key)
+
+    /**
+     * 界面脚本改了 [widget] 的文字或提示：它不再按模板刷新，否则下一次变量刷新会把脚本写的内容盖掉。
+     * 还没收到过变量的界面没有模板，不用处理（首次刷新时按脚本改过的内容建模板）。
+     */
+    fun release(widget: IWidget) {
+        bindings.values.forEach { list -> list.removeAll { it.owner === widget } }
+    }
+
     private fun collectBindings(component: IComponent, out: MutableList<Binding>) {
-        if (component is ITextHolder && component.text.contains('%')) {
-            out.add(Binding(component.text) { component.text = it })
+        if (component is IWidget && component is ITextHolder && component.text.contains('%')) {
+            out.add(Binding(component, component.text) { component.text = it })
         }
         if (component is IWidget && component.tooltip.contains('%')) {
-            out.add(Binding(component.tooltip) { component.tooltip = it })
+            out.add(Binding(component, component.tooltip) { component.tooltip = it })
         }
         for (child in component.getChildren()) {
             collectBindings(child, out)
@@ -66,5 +81,6 @@ object PlaceholderStore {
      */
     fun clear() {
         bindings.clear()
+        latest.clear()
     }
 }

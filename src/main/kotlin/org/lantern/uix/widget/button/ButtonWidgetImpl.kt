@@ -2,6 +2,7 @@ package org.lantern.uix.widget.button
 
 import net.minecraft.client.gui.GuiGraphics
 import org.lantern.internal.action.UiActionHandler
+import org.lantern.uix.event.MouseEvent
 import org.lantern.uix.widget.BaseWidget
 import org.lantern.uix.widget.ITextHolder
 
@@ -12,13 +13,12 @@ class ButtonWidgetImpl(
 
     override val widgetType: String = "button"
 
-    init {
-        onClick { event ->
-            if (action.isNotBlank()) {
-                UiActionHandler.execute(action)
-                event.consume()
-            }
-        }
+    /** 先跑挂上来的 click 处理器（界面脚本等），它们 consume 了事件就不再执行 [action]。 */
+    override fun dispatchClick(event: MouseEvent) {
+        super.dispatchClick(event)
+        if (event.consumed || action.isBlank()) return
+        UiActionHandler.execute(action, this)
+        event.consume()
     }
 
     override fun render(arg: GuiGraphics, i: Int, j: Int, f: Float) {

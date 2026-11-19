@@ -76,6 +76,19 @@ public final class NeoForgePacketNetwork {
         return true;
     }
 
+    /**
+     * C2S 界面脚本消息（type 4，整帧已编码），由共享 NetworkParser.uiScriptSender 调用。
+     */
+    public static boolean sendUiScriptFrame(byte[] frame) {
+        ClientPacketListener listener = Minecraft.getInstance().getConnection();
+        if (listener == null || !listener.hasChannel(LanternMainPayload.TYPE)) {
+            return false;
+        }
+
+        ClientPacketDistributor.sendToServer(new LanternMainPayload(frame));
+        return true;
+    }
+
     public static void clear() {
         DECODER.clear();
     }

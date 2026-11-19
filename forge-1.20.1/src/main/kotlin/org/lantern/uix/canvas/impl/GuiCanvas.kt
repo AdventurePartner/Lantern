@@ -14,6 +14,7 @@ import org.lantern.uix.interaction.InventorySlotInteraction
 import org.lantern.uix.layout.LayoutCache
 import org.lantern.uix.renderer.TooltipRenderer
 import org.lantern.uix.renderer.WidgetRendererRegistry
+import org.lantern.uix.script.ScriptRuntime
 import org.lantern.uix.widget.IWidget
 
 class GuiCanvas(
@@ -115,10 +116,17 @@ class GuiCanvas(
         return super.keyPressed(keyCode, scanCode, modifiers)
     }
 
+    /** setScreen 换上本界面时调用一次（窗口缩放只会重新 init），界面脚本的 open 挂在这里 */
+    override fun added() {
+        super.added()
+        ScriptRuntime.onGuiOpened(screenId, rootWidget)
+    }
+
     override fun removed() {
         EventDispatcher.cancelCapture()
         FocusManager.blur()
         InventorySlotInteraction.close()
+        ScriptRuntime.onGuiClosed(screenId, rootWidget)
         super.removed()
     }
 

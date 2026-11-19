@@ -1,6 +1,8 @@
 package org.lantern.internal.action
 
 import net.minecraft.client.Minecraft
+import org.lantern.uix.script.ScriptRuntime
+import org.lantern.uix.widget.IWidget
 
 /**
  * Executes action strings attached to buttons.
@@ -9,10 +11,11 @@ import net.minecraft.client.Minecraft
  *   close              — close the current screen
  *   command:<cmd>      — run a chat command (slash optional)
  *   open:<screen-id>   — open another GUI screen by id
+ *   script:<function>  — call a function of the screen script that owns [source]
  */
 object UiActionHandler {
 
-    fun execute(action: String) {
+    fun execute(action: String, source: IWidget? = null) {
         if (action.isBlank()) return
         val mc = Minecraft.getInstance()
         when {
@@ -29,6 +32,12 @@ object UiActionHandler {
             action.startsWith("open:") -> {
                 val screenId = action.removePrefix("open:")
                 mc.execute { openGui(screenId) }
+            }
+
+            // 点击就在主线程上，直接调用：脚本里 consume 不了已经发生的事件，但能拿到触发它的组件
+            action.startsWith("script:") -> {
+                val function = action.removePrefix("script:").trim()
+                if (source != null && function.isNotEmpty()) ScriptRuntime.invokeAction(source, function)
             }
         }
     }

@@ -69,7 +69,7 @@ class LanternNeoForge(modBus: IEventBus) {
         modBus.addListener(RegisterGuiLayersEvent::class.java, Consumer<RegisterGuiLayersEvent>(::registerGuiLayers))
 
         NeoForgePacketNetwork.register(modBus)
-        FeatureHooks.register(NeoForgePacketNetwork::sendAnimationEvent)
+        FeatureHooks.register(NeoForgePacketNetwork::sendAnimationEvent, NeoForgePacketNetwork::sendUiScriptFrame)
         NeoForgeClientListener.register()
 
         Lantern.logger.info("Lantern NeoForge 1.21.1 initialized successfully!")

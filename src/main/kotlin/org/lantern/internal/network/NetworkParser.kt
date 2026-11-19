@@ -58,6 +58,12 @@ object NetworkParser {
     var animationEventSender: ((uuid: UUID, animation: String, event: String) -> Unit)? = null
 
     /**
+     * C2S 界面脚本消息（`server.send`），由各平台网络层注册发送实现；参数是编码好的整帧
+     * （[LanternProtocol.encodeUiScriptC2S]）。返回是否发出去了（服务端没注册 lantern:main 时为 false）。
+     */
+    var uiScriptSender: ((frame: ByteArray) -> Boolean)? = null
+
+    /**
      * packetId 17（molang 变量同步）的处理器，由实现了表达式动画求值的客户端平台注册。
      * 参数: (实体UUID, 变量名 -> 值字符串)；值可为数字或表达式，空串 = 删除该变量。
      * 未注册的平台忽略该包。
@@ -144,6 +150,7 @@ object NetworkParser {
             21 -> inputLockHandler?.invoke(obj)
             22 -> parseWorldImageConfig(obj)
             23 -> parseWorldImageCommand(obj)
+            24 -> parseUiScriptMessage(obj)
             99 -> AssetSync.onSyncComplete(obj.get("full")?.asBoolean ?: false)
             LanternProtocol.PROTOCOL_INFO_PACKET_ID -> onProtocolInfo(obj)
         }
@@ -222,6 +229,14 @@ object NetworkParser {
         }
         val entry = UiScreenStorage.get(screenId) ?: return
         PlaceholderStore.update(screenId, entry.rootWidget, values)
+        org.lantern.uix.script.ScriptRuntime.onPlaceholders(screenId)
+    }
+
+    /** packetId 24：服务端推给界面脚本的消息（`server.on`），没写脚本的界面直接忽略 */
+    private fun parseUiScriptMessage(obj: JsonObject) {
+        val screenId = obj.get("screen-id")?.asString ?: return
+        val event = obj.get("event")?.asString ?: return
+        org.lantern.uix.script.ScriptRuntime.onServerMessage(screenId, event, obj.get("data"))
     }
 
     private fun parseChatChannels(obj: JsonObject) {

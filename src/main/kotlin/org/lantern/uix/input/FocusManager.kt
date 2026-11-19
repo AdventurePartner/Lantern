@@ -41,7 +41,8 @@ object FocusManager {
             GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> {
                 val action = w.onChange
                 blur()
-                if (action.isNotBlank()) UiActionHandler.execute(action)
+                w.dispatchSubmit()
+                if (action.isNotBlank()) UiActionHandler.execute(action, w)
                 true
             }
             else -> false

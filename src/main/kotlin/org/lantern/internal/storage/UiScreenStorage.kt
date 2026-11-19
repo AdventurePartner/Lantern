@@ -147,6 +147,10 @@ object UiScreenStorage {
             }
             .sortedBy { it.index }
 
+    /** 命中 [screen] 的 overlay 的界面 id（界面脚本的 open / close 用）。 */
+    fun overlayIdsFor(screen: Screen): Set<String> =
+        screens.filter { (_, entry) -> entry.type == ScreenType.OVERLAY && matches(entry, screen) }.keys
+
     private fun matches(entry: UiScreenEntry, screen: Screen): Boolean {
         if (entry.matchScreen != null) {
             return entry.matchScreen == screenKey(screen)

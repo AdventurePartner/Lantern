@@ -8,6 +8,7 @@ import org.lantern.internal.storage.UiScreenStorage
 import org.lantern.uix.canvas.impl.GuiCanvas
 import org.lantern.uix.event.EventDispatcher
 import org.lantern.uix.layout.LayoutCache
+import org.lantern.uix.script.ScriptRuntime
 import org.lantern.uix.widget.IWidget
 
 object OverlayRenderer {
@@ -17,6 +18,7 @@ object OverlayRenderer {
      * 由 ScreenRenderMixin（renderWithTooltip TAIL）/ NeoForge ScreenEvent.Render.Post 触发。
      */
     fun tryRenderOverlay(screen: Screen, graphics: GuiGraphics, mouseX: Int, mouseY: Int, delta: Float) {
+        ScriptRuntime.syncScreen(screen)
         if (screen is GuiCanvas) return
         val overlays = UiScreenStorage.getOverlaysFor(screen)
 
@@ -45,6 +47,8 @@ object OverlayRenderer {
      * 槽位重定位声明（slot 节点）也在此通道应用——必须在原版槽位渲染之前写入 Slot.x/y。
      */
     fun renderContainerBackground(screen: Screen, graphics: GuiGraphics, mouseX: Int, mouseY: Int, delta: Float) {
+        // 背景层先于顶层画：界面第一帧之前就让 overlay 脚本收到 open
+        ScriptRuntime.syncScreen(screen)
         if (screen is GuiCanvas) return
         val container = screen as? AbstractContainerScreen<*>
         val panel = container as? ContainerPanelBridge

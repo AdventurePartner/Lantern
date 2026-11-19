@@ -61,11 +61,16 @@ object ForgePacketNetwork {
         sendMain(LanternProtocol.encodeAnimationEventC2S(uuid.toString(), animation, event))
     }
 
-    private fun sendMain(data: ByteArray) {
+    /** C2S 界面脚本消息（type 4，整帧已编码），由 NetworkParser.uiScriptSender 调用 */
+    fun sendUiScriptFrame(frame: ByteArray): Boolean = sendMain(frame)
+
+    private fun sendMain(data: ByteArray): Boolean {
+        val connection = Minecraft.getInstance().connection ?: return false
         val packet = ServerboundCustomPayloadPacket(
             IdentifierBridge.of("lantern", "main"),
             FriendlyByteBuf(Unpooled.wrappedBuffer(data))
         )
-        Minecraft.getInstance().connection?.send(packet)
+        connection.send(packet)
+        return true
     }
 }

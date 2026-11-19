@@ -14,6 +14,8 @@ import org.lantern.uix.style.StyleProperty
 import org.lantern.uix.style.StyleRule
 import org.lantern.uix.style.StyleSheet
 import org.lantern.internal.placeholder.PlaceholderStore
+import org.lantern.uix.script.ScriptRuntime
+import org.lantern.uix.script.ScriptSource
 import org.lantern.uix.widget.IWidget
 import org.lantern.uix.widget.button.ButtonWidgetImpl
 import org.lantern.uix.widget.image.ImageWidgetImpl
@@ -37,18 +39,25 @@ import java.util.EnumSet
  */
 object UiParser {
 
+    /** 每个界面的命名样式表，界面脚本 `ui.create` 解析 style-ref 用。 */
+    private val styleSheets = mutableMapOf<String, StyleSheet>()
+
     /** 清空全部服务端下发的 UI 状态（重新下发前、断线时调用）；原版 HUD 隐藏随之解除。 */
     fun resetAll() {
+        // 脚本先停：后面的清理不该再触发脚本回调
+        ScriptRuntime.reset()
         EventDispatcher.cancelCapture()
         PlaceholderStore.clear()
         LayoutCache.clear()
         LayoutOverrides.clearAll()
         SlotLayoutManager.resetAll()
         UiScreenStorage.clear()
+        styleSheets.clear()
     }
 
     fun parseScreens(screensArray: JsonArray) {
         resetAll()
+        val scripts = LinkedHashMap<String, List<ScriptSource>>()
         screensArray.map { it as JsonObject }.forEach { screenObj ->
             val id = screenObj.get("id")?.asString ?: return@forEach
             val screenType = when (screenObj.get("screen-type")?.asString) {
@@ -67,6 +76,8 @@ object UiParser {
             val rootObj = screenObj.getAsJsonObject("root") ?: return@forEach
             val rootWidget = parseNode(rootObj, styleSheet)
             UiScreenStorage.put(id, rootWidget, screenType, matchTitle, matchScreen, index, cancelVanillaBg, hideVanilla, showInChat)
+            styleSheets[id] = styleSheet
+            parseScripts(screenObj.get("scripts")).takeIf { it.isNotEmpty() }?.let { scripts[id] = it }
         }
         VanillaHudPlacement.duplicates().forEach { element ->
             Lantern.logger.warn(
@@ -75,6 +86,22 @@ object UiParser {
             )
         }
         UiScreenStorage.notifyLoaded()
+        // 组件树全部就绪后再跑脚本：脚本可能查别的界面的组件
+        ScriptRuntime.load(scripts)
+    }
+
+    /** 界面脚本 `ui.create`：按与下发节点相同的规则建组件，style-ref 按 [screenId] 的样式表解析。 */
+    fun createWidget(screenId: String, node: JsonObject): IWidget =
+        parseNode(node, styleSheets[screenId] ?: StyleSheet.EMPTY)
+
+    /** 服务端整理好的 `scripts: [{name, source}]`。 */
+    private fun parseScripts(element: JsonElement?): List<ScriptSource> {
+        if (element == null || !element.isJsonArray) return emptyList()
+        return element.asJsonArray.mapNotNull { entry ->
+            val obj = entry.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            val source = obj.get("source")?.takeIf { it.isJsonPrimitive }?.asString ?: return@mapNotNull null
+            ScriptSource(obj.get("name")?.takeIf { it.isJsonPrimitive }?.asString ?: "inline", source)
+        }
     }
 
     /** `hide-vanilla` 接受字符串数组或单个字符串；未知 id 告警后忽略。 */

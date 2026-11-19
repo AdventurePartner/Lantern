@@ -1,0 +1,453 @@
+package org.lantern.uix.script
+
+import com.google.gson.JsonObject
+import org.lantern.internal.placeholder.PlaceholderStore
+import org.lantern.internal.storage.UiScreenStorage
+import org.lantern.uix.event.EventDispatcher
+import org.lantern.uix.event.MouseEvent
+import org.lantern.uix.input.FocusManager
+import org.lantern.uix.layout.LayoutOverrides
+import org.lantern.uix.layout.WidgetGeometry
+import org.lantern.uix.style.StyleProperty
+import org.lantern.uix.style.StyleRule
+import org.lantern.uix.widget.BaseWidget
+import org.lantern.uix.widget.ITextHolder
+import org.lantern.uix.widget.IWidget
+import org.lantern.uix.widget.button.ButtonWidgetImpl
+import org.lantern.uix.widget.image.ImageWidgetImpl
+import org.lantern.uix.widget.input.InputWidgetImpl
+import org.lantern.uix.widget.panel.PanelWidgetImpl
+import org.mozilla.javascript.Context
+import org.mozilla.javascript.Function
+import org.mozilla.javascript.LambdaFunction
+import org.mozilla.javascript.Scriptable
+import org.mozilla.javascript.ScriptableObject
+import org.mozilla.javascript.SerializableCallable
+import org.mozilla.javascript.Undefined
+
+/**
+ * 脚本里的组件（`ui.find` / `ui.create` 的返回值）。属性直接读写组件，方法在共享原型 [prototypeObject] 上。
+ * 同一个组件始终对应同一个句柄（挂在 [BaseWidget.scriptHandle] 上），脚本可以用 === 比较，也可以在上面存自己的字段。
+ */
+internal class WidgetHandle private constructor(val widget: IWidget) : ScriptableObject() {
+
+    private var styleHandle: StyleHandle? = null
+
+    /** 事件名 → 处理器；某个事件第一次 on 时才往组件上挂桥接 */
+    private val listeners = HashMap<String, MutableList<ScriptRuntime.Listener>>()
+
+    override fun getClassName(): String = "Widget"
+
+    override fun get(name: String, start: Scriptable): Any? = when (name) {
+        "id" -> widget.id
+        "type" -> widget.widgetType
+        "screen" -> UiScreenStorage.screenIdOf(widget)
+        "text" -> (widget as? ITextHolder)?.text ?: Undefined.instance
+        "tooltip" -> widget.tooltip
+        "texture" -> (widget as? ImageWidgetImpl)?.texture ?: Undefined.instance
+        "value" -> (widget as? InputWidgetImpl)?.value ?: Undefined.instance
+        "placeholder" -> (widget as? InputWidgetImpl)?.placeholder ?: Undefined.instance
+        "action" -> when (widget) {
+            is ButtonWidgetImpl -> widget.action
+            is InputWidgetImpl -> widget.onChange
+            else -> Undefined.instance
+        }
+        "focused" -> (widget as? InputWidgetImpl)?.focused ?: false
+        "hovered" -> widget.hovered
+        "visible" -> widget.style.getBoolean(StyleProperty.VISIBLE)
+        "display" -> widget.style.getString(StyleProperty.DISPLAY)
+        "width" -> WidgetGeometry.box(widget).width
+        "height" -> WidgetGeometry.box(widget).height
+        "rect" -> rect()
+        "style" -> style()
+        "parent" -> (widget.parent as? IWidget)?.let { of(it) }
+        "children" -> children()
+        else -> super.get(name, start)
+    }
+
+    override fun has(name: String, start: Scriptable): Boolean = name in PROPERTIES || super.has(name, start)
+
+    override fun put(name: String, start: Scriptable, value: Any?) {
+        when (name) {
+            "text" -> setText(value)
+            "tooltip" -> {
+                widget.tooltip = text(value)
+                PlaceholderStore.release(widget)
+            }
+            "texture" -> (widget as? ImageWidgetImpl ?: unsupported(name)).texture = text(value)
+            "value" -> (widget as? InputWidgetImpl ?: unsupported(name)).let {
+                it.value = text(value).take(it.maxLength)
+                it.cursorPos = it.cursorPos.coerceIn(0, it.value.length)
+            }
+            "placeholder" -> (widget as? InputWidgetImpl ?: unsupported(name)).placeholder = text(value)
+            "action" -> when (widget) {
+                is ButtonWidgetImpl -> widget.action = text(value)
+                is InputWidgetImpl -> widget.onChange = text(value)
+                else -> unsupported(name)
+            }
+            "visible" -> style().set(StyleProperty.VISIBLE, Context.toBoolean(value))
+            "display" -> style().set(StyleProperty.DISPLAY, if (isEmpty(value)) null else text(value))
+            "width" -> setSize(width = if (isEmpty(value)) null else Context.toNumber(value).toInt(), keepHeight = true)
+            "height" -> setSize(height = if (isEmpty(value)) null else Context.toNumber(value).toInt(), keepWidth = true)
+            "style" -> if (value is Scriptable) style().assign(value)
+            in PROPERTIES -> {} // 只读
+            else -> super.put(name, start, value)
+        }
+    }
+
+    override fun getIds(): Array<Any> {
+        val own = mutableListOf<Any>("id", "type", "visible", "display")
+        if (widget is ITextHolder) own.add("text")
+        if (widget is InputWidgetImpl) own.add("value")
+        if (widget is ImageWidgetImpl) own.add("texture")
+        return (own + super.getIds()).toTypedArray()
+    }
+
+    // region 属性
+
+    private fun setText(value: Any?) {
+        val holder = widget as? ITextHolder ?: unsupported("text")
+        holder.text = text(value)
+        // 脚本接管这段文字：变量刷新不再按模板覆盖它
+        PlaceholderStore.release(widget)
+        ScriptRuntime.markDirty(widget)
+    }
+
+    private fun setSize(width: Int? = null, height: Int? = null, keepWidth: Boolean = false, keepHeight: Boolean = false) {
+        val w = if (keepWidth) LayoutOverrides.width(widget) else width
+        val h = if (keepHeight) LayoutOverrides.height(widget) else height
+        LayoutOverrides.put(widget, w, h)
+        ScriptRuntime.markDirty(widget)
+    }
+
+    private fun style(): StyleHandle = styleHandle ?: StyleHandle(widget).also {
+        it.parentScope = ScriptEngine.shared
+        it.prototype = StyleHandle.prototypeObject
+        styleHandle = it
+    }
+
+    /** 组件在屏幕上的区域（GUI 坐标）：{x, y, width, height} */
+    private fun rect(): Scriptable {
+        val cx = Context.getCurrentContext()
+        val box = WidgetGeometry.box(widget)
+        val obj = cx.newObject(ScriptEngine.shared)
+        obj.put("x", obj, WidgetGeometry.absoluteX(widget))
+        obj.put("y", obj, WidgetGeometry.absoluteY(widget))
+        obj.put("width", obj, box.width)
+        obj.put("height", obj, box.height)
+        return obj
+    }
+
+    private fun children(): Scriptable {
+        val cx = Context.getCurrentContext()
+        val list = widget.getChildren().filterIsInstance<IWidget>().map { of(it) }
+        return cx.newArray(ScriptEngine.shared, list.toTypedArray<Any?>())
+    }
+
+    // endregion
+
+    // region 事件
+
+    private fun on(event: String, fn: Function, script: ScreenScript) {
+        val key = event.lowercase()
+        val list = listeners[key] ?: run {
+            bridge(key)
+            mutableListOf<ScriptRuntime.Listener>().also { listeners[key] = it }
+        }
+        list.add(ScriptRuntime.Listener(script, fn))
+    }
+
+    private fun off(event: String, fn: Function?) {
+        val list = listeners[event.lowercase()] ?: return
+        if (fn == null) list.clear() else list.removeAll { it.fn === fn }
+    }
+
+    /** 组件的处理器列表只能加不能删，所以每种事件只挂一个桥，增删都在 [listeners] 里做 */
+    private fun bridge(event: String) {
+        when (event) {
+            "click" -> widget.onClick { dispatchMouse("click", it) }
+            "pointerdown" -> widget.onPointerDown { dispatchMouse("pointerdown", it) }
+            "pointerdrag" -> widget.onPointerDrag { dispatchMouse("pointerdrag", it) }
+            "pointerup" -> widget.onPointerUp { dispatchMouse("pointerup", it) }
+            "enter" -> widget.onMouseEnter { dispatchMouse("enter", it) }
+            "leave" -> widget.onMouseLeave { dispatchMouse("leave", it) }
+            "input", "submit" -> {
+                val input = widget as? InputWidgetImpl
+                    ?: throw Context.reportRuntimeError("只有 input 组件有 '$event' 事件")
+                if (event == "input") input.onInput { dispatchValue("input", it) } else input.onSubmit { dispatchValue("submit", it) }
+            }
+            else -> throw Context.reportRuntimeError(
+                "未知的组件事件 '$event'，可用: click, pointerdown, pointerdrag, pointerup, enter, leave, input, submit"
+            )
+        }
+    }
+
+    private fun dispatchMouse(event: String, e: MouseEvent) {
+        val list = listeners[event]?.toList() ?: return
+        if (list.isEmpty()) return
+        val obj = MouseEventObject(e, this)
+        list.forEach { ScriptRuntime.invokeListener(it, this, obj) }
+    }
+
+    private fun dispatchValue(event: String, value: String) {
+        val list = listeners[event]?.toList() ?: return
+        list.forEach { ScriptRuntime.invokeListener(it, this, value) }
+    }
+
+    // endregion
+
+    // region 组件树
+
+    private fun find(id: String): WidgetHandle? = findWidget(widget, id)?.let { of(it) }
+
+    private fun insert(child: WidgetHandle, index: Int?) {
+        val panel = widget as? PanelWidgetImpl ?: throw Context.reportRuntimeError("只有 panel / div 能放子组件")
+        val target = child.widget
+        if (isWithin(panel, target)) throw Context.reportRuntimeError("不能把组件放进它自己或它的子组件里")
+        (target.parent as? PanelWidgetImpl)?.let { old ->
+            old.children.remove(target)
+            ScriptRuntime.markDirty(old)
+        }
+        target.parent = panel
+        if (index == null || index !in 0..panel.children.size) panel.children.add(target) else panel.children.add(index, target)
+        ScriptRuntime.markDirty(panel)
+    }
+
+    // endregion
+
+    companion object {
+
+        private val PROPERTIES = setOf(
+            "id", "type", "screen", "text", "tooltip", "texture", "value", "placeholder", "action", "focused",
+            "hovered", "visible", "display", "width", "height", "rect", "style", "parent", "children"
+        )
+
+        fun of(widget: IWidget): WidgetHandle {
+            val base = widget as? BaseWidget
+            (base?.scriptHandle as? WidgetHandle)?.let { return it }
+            val handle = WidgetHandle(widget)
+            handle.parentScope = ScriptEngine.shared
+            handle.prototype = prototypeObject
+            base?.scriptHandle = handle
+            return handle
+        }
+
+        /** 把 [widget] 移出组件树：结束指向它的鼠标捕获、悬停与输入焦点，再从父容器摘下 */
+        fun detach(widget: IWidget) {
+            val parent = widget.parent as? PanelWidgetImpl ?: return
+            EventDispatcher.forget(widget)
+            FocusManager.focused?.let { if (isWithin(it, widget)) FocusManager.blur() }
+            parent.children.remove(widget)
+            widget.parent = null
+            ScriptRuntime.markDirty(parent)
+        }
+
+        fun findWidget(widget: IWidget, id: String): IWidget? {
+            if (widget.id == id) return widget
+            for (child in widget.getChildren()) {
+                if (child is IWidget) findWidget(child, id)?.let { return it }
+            }
+            return null
+        }
+
+        /** [widget] 是 [ancestor] 本身或在它的子树里 */
+        fun isWithin(widget: IWidget, ancestor: IWidget): Boolean {
+            var current: IWidget? = widget
+            while (current != null) {
+                if (current === ancestor) return true
+                current = current.parent as? IWidget
+            }
+            return false
+        }
+
+        private fun isEmpty(value: Any?): Boolean =
+            value == null || Undefined.isUndefined(value) || (value is CharSequence && value.isEmpty())
+
+        private fun text(value: Any?): String = if (value == null || Undefined.isUndefined(value)) "" else Context.toString(value)
+
+        private fun unsupported(property: String): Nothing =
+            throw Context.reportRuntimeError("这个组件没有 '$property' 属性")
+
+        private fun self(thisObj: Scriptable?): WidgetHandle =
+            thisObj as? WidgetHandle ?: throw Context.reportRuntimeError("只能在组件上调用")
+
+        private fun handleArg(args: Array<Any?>, index: Int): WidgetHandle =
+            args.getOrNull(index) as? WidgetHandle ?: throw Context.reportRuntimeError("参数 ${index + 1} 必须是组件")
+
+        /** 所有组件句柄共用的方法 */
+        val prototypeObject: ScriptableObject by lazy {
+            ScriptEngine.withContext(ScriptEngine.LOAD_BUDGET_MS) { _ ->
+                val proto = object : ScriptableObject() {
+                    override fun getClassName(): String = "WidgetPrototype"
+                }
+                proto.parentScope = ScriptEngine.shared
+                proto.prototype = ScriptableObject.getObjectPrototype(ScriptEngine.shared)
+                fun method(name: String, arity: Int, body: (WidgetHandle, Array<Any?>) -> Any?) {
+                    val fn = LambdaFunction(ScriptEngine.shared, name, arity, SerializableCallable { _, _, thisObj, args ->
+                        body(self(thisObj), args)
+                    })
+                    proto.defineProperty(name, fn, ScriptableObject.DONTENUM or ScriptableObject.READONLY or ScriptableObject.PERMANENT)
+                }
+                method("on", 2) { self, args ->
+                    val script = ScriptRuntime.current ?: throw Context.reportRuntimeError("只能在界面脚本里调用")
+                    val fn = args.getOrNull(1) as? Function ?: throw Context.reportRuntimeError("on 的第二个参数必须是函数")
+                    self.on(text(args.getOrNull(0)), fn, script)
+                    self
+                }
+                method("off", 2) { self, args ->
+                    self.off(text(args.getOrNull(0)), args.getOrNull(1) as? Function)
+                    self
+                }
+                method("find", 1) { self, args -> self.find(text(args.getOrNull(0))) }
+                method("append", 1) { self, args ->
+                    self.insert(handleArg(args, 0), null)
+                    args[0]
+                }
+                method("insert", 2) { self, args ->
+                    self.insert(handleArg(args, 1), Context.toNumber(args.getOrNull(0)).toInt())
+                    args[1]
+                }
+                method("remove", 0) { self, _ ->
+                    detach(self.widget)
+                    self
+                }
+                method("clear", 0) { self, _ ->
+                    (self.widget as? PanelWidgetImpl)?.children?.toList()?.forEach { detach(it) }
+                    self
+                }
+                method("click", 0) { self, _ ->
+                    self.widget.dispatchClick(MouseEvent(0, 0))
+                    Undefined.instance
+                }
+                method("focus", 0) { self, _ ->
+                    (self.widget as? InputWidgetImpl)?.let { FocusManager.focus(it) }
+                    Undefined.instance
+                }
+                method("blur", 0) { self, _ ->
+                    if (FocusManager.focused === self.widget) FocusManager.blur()
+                    Undefined.instance
+                }
+                proto.sealObject()
+                proto
+            }
+        }
+    }
+}
+
+/** `widget.style`：按样式名读写（`font-size` 或 `fontSize` 都行），也可以 `style.set(名, 值)` */
+internal class StyleHandle(private val widget: IWidget) : ScriptableObject() {
+
+    override fun getClassName(): String = "Style"
+
+    override fun get(name: String, start: Scriptable): Any? {
+        val property = resolve(name) ?: return super.get(name, start)
+        return widget.style.get(property) ?: Undefined.instance
+    }
+
+    override fun has(name: String, start: Scriptable): Boolean = resolve(name) != null || super.has(name, start)
+
+    override fun put(name: String, start: Scriptable, value: Any?) {
+        set(resolve(name) ?: throw unknown(name), value)
+    }
+
+    override fun getIds(): Array<Any> = widget.style.properties.keys.map { it.key as Any }.toTypedArray()
+
+    /** 写一个样式；null / undefined 删掉它（回到默认） */
+    fun set(property: StyleProperty, value: Any?) {
+        widget.style = if (value == null || Undefined.isUndefined(value)) {
+            StyleRule(widget.style.properties - property)
+        } else {
+            val json = JsonObject()
+            when (value) {
+                is Boolean -> json.addProperty(property.key, value)
+                is Number -> json.addProperty(property.key, value.toDouble())
+                else -> json.addProperty(property.key, Context.toString(value))
+            }
+            widget.style.merge(StyleRule.fromJson(json))
+        }
+        ScriptRuntime.markDirty(widget)
+    }
+
+    /** `widget.style = {...}`：逐个写入 */
+    fun assign(values: Scriptable) {
+        for (id in values.ids) {
+            val key = id.toString()
+            set(resolve(key) ?: throw unknown(key), ScriptableObject.getProperty(values, key))
+        }
+    }
+
+    companion object {
+
+        fun resolve(name: String): StyleProperty? =
+            StyleProperty.fromKey(name) ?: StyleProperty.fromKey(name.replace(CAMEL) { "-" + it.value.lowercase() })
+
+        private val CAMEL = Regex("[A-Z]")
+
+        private fun unknown(name: String) = Context.reportRuntimeError("未知的样式 '$name'")
+
+        val prototypeObject: ScriptableObject by lazy {
+            ScriptEngine.withContext(ScriptEngine.LOAD_BUDGET_MS) { _ ->
+                val proto = object : ScriptableObject() {
+                    override fun getClassName(): String = "StylePrototype"
+                }
+                proto.parentScope = ScriptEngine.shared
+                proto.prototype = ScriptableObject.getObjectPrototype(ScriptEngine.shared)
+                fun method(name: String, arity: Int, body: (StyleHandle, Array<Any?>) -> Any?) {
+                    val fn = LambdaFunction(ScriptEngine.shared, name, arity, SerializableCallable { _, _, thisObj, args ->
+                        body(thisObj as? StyleHandle ?: throw Context.reportRuntimeError("只能在 style 上调用"), args)
+                    })
+                    proto.defineProperty(name, fn, ScriptableObject.DONTENUM or ScriptableObject.READONLY or ScriptableObject.PERMANENT)
+                }
+                method("get", 1) { self, args ->
+                    val key = Context.toString(args.getOrNull(0))
+                    self.widget.style.get(resolve(key) ?: throw unknown(key)) ?: Undefined.instance
+                }
+                method("set", 2) { self, args ->
+                    val key = Context.toString(args.getOrNull(0))
+                    self.set(resolve(key) ?: throw unknown(key), args.getOrNull(1))
+                    self
+                }
+                method("remove", 1) { self, args ->
+                    val key = Context.toString(args.getOrNull(0))
+                    self.set(resolve(key) ?: throw unknown(key), null)
+                    self
+                }
+                proto.sealObject()
+                proto
+            }
+        }
+    }
+}
+
+/** 鼠标事件：坐标相对组件区域，拖动带 dx / dy；`consume()` 拦下后续处理（按钮的 action、原版界面的点击） */
+internal class MouseEventObject(private val event: MouseEvent, private val target: WidgetHandle) : ScriptableObject() {
+
+    override fun getClassName(): String = "MouseEvent"
+
+    override fun get(name: String, start: Scriptable): Any? = when (name) {
+        "x" -> event.x
+        "y" -> event.y
+        "button" -> event.button
+        "dx" -> event.deltaX
+        "dy" -> event.deltaY
+        "consumed" -> event.consumed
+        "target" -> target
+        "consume" -> CONSUME
+        else -> super.get(name, start)
+    }
+
+    init {
+        parentScope = ScriptEngine.shared
+    }
+
+    companion object {
+        private val CONSUME: LambdaFunction by lazy {
+            ScriptEngine.withContext(ScriptEngine.LOAD_BUDGET_MS) { _ ->
+                LambdaFunction(ScriptEngine.shared, "consume", 0, SerializableCallable { _, _, thisObj, _ ->
+                    (thisObj as? MouseEventObject)?.event?.consume()
+                    Undefined.instance
+                })
+            }
+        }
+    }
+}

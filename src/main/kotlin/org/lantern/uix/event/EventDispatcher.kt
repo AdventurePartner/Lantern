@@ -45,7 +45,7 @@ object EventDispatcher {
         val cy = rect?.y ?: styleY(component)
 
         // Children first (depth-first, topmost child first)
-        for (child in component.getChildren().asReversed()) {
+        for (child in childrenTopFirst(component)) {
             if (dispatchClickRecursive(child, mouseX - cx, mouseY - cy, button)) {
                 return true
             }
@@ -114,7 +114,7 @@ object EventDispatcher {
         val cx = rect?.x ?: styleX(component)
         val cy = rect?.y ?: styleY(component)
 
-        for (child in component.getChildren().asReversed()) {
+        for (child in childrenTopFirst(component)) {
             if (pointerDownRecursive(child, localX - cx, localY - cy, mouseX, mouseY, button)) {
                 return true
             }
@@ -175,6 +175,30 @@ object EventDispatcher {
         pointerUp(current.lastX, current.lastY, current.button)
     }
 
+    /**
+     * [subtree] 被移出组件树（扩展代码删组件）：捕获在它里面就结束捕获，悬停集合里的成员直接丢掉、不补发 leave，
+     * 免得已经不在树上的组件还收到拖动与离开事件。
+     */
+    fun forget(subtree: IWidget) {
+        capture?.let { if (isWithin(it.widget, subtree)) cancelCapture() }
+        hoveredComponents.removeIf { it is IWidget && isWithin(it, subtree) }
+    }
+
+    private fun isWithin(widget: IWidget, ancestor: IWidget): Boolean {
+        var current: IWidget? = widget
+        while (current != null) {
+            if (current === ancestor) return true
+            current = current.parent as? IWidget
+        }
+        return false
+    }
+
+    /**
+     * 上层（后画的）子组件在前。分发途中处理器可能增删兄弟组件（界面脚本），按快照遍历，
+     * 改动从下一次分发起生效。
+     */
+    private fun childrenTopFirst(component: IComponent): List<IComponent> = component.getChildren().toList().asReversed()
+
     private fun localEvent(widget: IWidget, mouseX: Int, mouseY: Int, button: Int, deltaX: Int, deltaY: Int): MouseEvent =
         MouseEvent(
             mouseX - WidgetGeometry.absoluteX(widget),
@@ -201,22 +225,15 @@ object EventDispatcher {
         roots.forEach { collectHovered(it, mouseX, mouseY, scratchSet) }
 
         // Components that were hovered but no longer are -> leave
-        val iterator = hoveredComponents.iterator()
-        while (iterator.hasNext()) {
-            val comp = iterator.next()
-            if (comp !in scratchSet) {
-                iterator.remove()
-                comp.dispatchMouseLeave(MouseEvent(mouseX, mouseY))
-            }
-        }
+        // 先结算再分发：enter/leave 处理器里可能删组件（[forget] 会改悬停集合）
+        val left = hoveredComponents.filter { it !in scratchSet }
+        left.forEach { hoveredComponents.remove(it) }
+        val entered = scratchSet.filter { it !in hoveredComponents }
+        hoveredComponents.addAll(entered)
 
+        left.forEach { it.dispatchMouseLeave(MouseEvent(mouseX, mouseY)) }
         // Components that are now hovered but weren't before -> enter
-        for (comp in scratchSet) {
-            if (comp !in hoveredComponents) {
-                hoveredComponents.add(comp)
-                comp.dispatchMouseEnter(MouseEvent(mouseX, mouseY))
-            }
-        }
+        entered.forEach { it.dispatchMouseEnter(MouseEvent(mouseX, mouseY)) }
     }
 
     private fun collectHovered(

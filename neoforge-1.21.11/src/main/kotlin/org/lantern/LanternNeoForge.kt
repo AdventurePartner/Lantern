@@ -46,6 +46,7 @@ class LanternNeoForge(modBus: IEventBus) {
         NetworkParser.animationEventSender = { uuid, animation, event ->
             NeoForgePacketNetwork.sendAnimationEvent(uuid, animation, event)
         }
+        NetworkParser.uiScriptSender = { frame -> NeoForgePacketNetwork.sendUiScriptFrame(frame) }
         // packet 17 变量同步：只触碰 ConcurrentHashMap 且值编译无 MC 依赖，网络线程直接执行
         org.lantern.core.anim.molang.MolangVariableStore.compiler = org.lantern.animation.GeckoLibMolang
         NetworkParser.molangVariableHandler = org.lantern.core.anim.molang.MolangVariableStore::update

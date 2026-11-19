@@ -134,6 +134,10 @@ dependencies {
     forgeRuntimeLibrary("net.lingala.zip4j:zip4j:2.11.5")
     include(kotlin("stdlib"))
     include("net.lingala.zip4j:zip4j:2.11.5")
+    // 界面脚本引擎（uix/script）
+    implementation("org.mozilla:rhino:1.9.2")
+    forgeRuntimeLibrary("org.mozilla:rhino:1.9.2")
+    include("org.mozilla:rhino:1.9.2")
 }
 
 tasks {

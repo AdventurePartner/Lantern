@@ -50,10 +50,14 @@ object NeoForgePacketNetwork {
         sendMain(LanternProtocol.encodeAnimationEventC2S(uuid.toString(), animation, event))
     }
 
+    /** C2S 界面脚本消息（type 4，整帧已编码），由 NetworkParser.uiScriptSender 调用 */
+    fun sendUiScriptFrame(frame: ByteArray): Boolean = sendMain(frame)
+
     /** 没有连接（标题画面）或服务端没注册 lantern:main 时静默丢弃 */
-    private fun sendMain(data: ByteArray) {
-        val connection = Minecraft.getInstance().connection ?: return
-        if (!connection.hasChannel(LanternMainPayload.TYPE)) return
+    private fun sendMain(data: ByteArray): Boolean {
+        val connection = Minecraft.getInstance().connection ?: return false
+        if (!connection.hasChannel(LanternMainPayload.TYPE)) return false
         PacketDistributor.sendToServer(LanternMainPayload(data))
+        return true
     }
 }

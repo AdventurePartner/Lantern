@@ -78,9 +78,12 @@ dependencies {
 
     jarJar(implementation(kotlin("stdlib"))!!)
     jarJar(implementation("net.lingala.zip4j:zip4j:2.11.5")!!)
+    // 界面脚本引擎（uix/script）
+    jarJar(implementation("org.mozilla:rhino:1.9.2")!!)
     // FML 4 不把类路径上的普通库放进游戏模块层，dev 运行时要显式加上（发布 jar 走 jarJar）
     "additionalRuntimeClasspath"(kotlin("stdlib"))
     "additionalRuntimeClasspath"("net.lingala.zip4j:zip4j:2.11.5")
+    "additionalRuntimeClasspath"("org.mozilla:rhino:1.9.2")
 }
 
 tasks {
