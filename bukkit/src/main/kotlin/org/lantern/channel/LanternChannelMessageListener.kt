@@ -1,10 +1,14 @@
 package org.lantern.channel
 
+import com.google.gson.JsonParser
+import org.bukkit.Bukkit
 import org.bukkit.entity.Player
 import org.bukkit.plugin.messaging.PluginMessageListener
 import org.lantern.animation.AnimationOrchestrator
+import org.lantern.config.UiConfigurations
 import org.lantern.core.protocol.LanternProtocol
 import org.lantern.handler.CacheHandler
+import org.lantern.ui.LanternUiScriptEvent
 import org.lantern.util.PlayerUtils.executeCommands
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -25,20 +29,28 @@ class LanternChannelMessageListener : PluginMessageListener {
     private val EVENT_WINDOW_MS = 200L
     private val EVENT_WINDOW_LIMIT = 24
 
+    /** 界面脚本消息（type 4）限流：客户端自己限 10 条/秒，这里按 1 秒 20 条兜底 */
+    private val scriptWindows = ConcurrentHashMap<UUID, EventWindow>()
+    private val SCRIPT_WINDOW_MS = 1000L
+    private val SCRIPT_WINDOW_LIMIT = 20
+
     fun removePlayer(uuid: UUID) {
         lastMessageTime.remove(uuid)
         eventWindows.remove(uuid)
+        scriptWindows.remove(uuid)
     }
 
-    private fun allowEvent(uuid: UUID): Boolean {
+    private fun allowEvent(uuid: UUID): Boolean = allow(eventWindows, uuid, EVENT_WINDOW_MS, EVENT_WINDOW_LIMIT)
+
+    private fun allow(windows: ConcurrentHashMap<UUID, EventWindow>, uuid: UUID, windowMs: Long, limit: Int): Boolean {
         val now = System.currentTimeMillis()
-        val window = eventWindows.computeIfAbsent(uuid) { EventWindow(now, 0) }
-        if (now - window.startMs > EVENT_WINDOW_MS) {
+        val window = windows.computeIfAbsent(uuid) { EventWindow(now, 0) }
+        if (now - window.startMs > windowMs) {
             window.startMs = now
             window.count = 0
         }
         window.count++
-        return window.count <= EVENT_WINDOW_LIMIT
+        return window.count <= limit
     }
 
     override fun onPluginMessageReceived(
@@ -63,6 +75,14 @@ class LanternChannelMessageListener : PluginMessageListener {
                 if (!allowEvent(player.uniqueId)) return
                 val packet = LanternProtocol.decodeAnimationEventC2S(message) ?: return
                 AnimationOrchestrator.onClientFinished(player, packet.uuid, packet.animation, packet.event)
+            }
+            LanternProtocol.C2S_UI_SCRIPT_PACKET_TYPE -> {
+                // 界面脚本 server.send：只认服务端加载过的界面，数据交给附属自己校验
+                if (!allow(scriptWindows, player.uniqueId, SCRIPT_WINDOW_MS, SCRIPT_WINDOW_LIMIT)) return
+                val packet = LanternProtocol.decodeUiScriptC2S(message) ?: return
+                if (!UiConfigurations.hasScreen(packet.screenId)) return
+                val data = runCatching { JsonParser.parseString(packet.data) }.getOrNull() ?: return
+                Bukkit.getPluginManager().callEvent(LanternUiScriptEvent(player, packet.screenId, packet.name, data))
             }
         }
     }

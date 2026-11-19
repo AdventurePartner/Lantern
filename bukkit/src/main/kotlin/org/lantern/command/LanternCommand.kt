@@ -31,6 +31,7 @@ class LanternCommand : CommandExecutor, TabCompleter {
     private val subPerms: Map<String, String> = mapOf(
         "reload" to "lantern.reload",
         "open" to "lantern.open",
+        "uisend" to "lantern.uisend",
         "give" to "lantern.give",
         "anim" to "lantern.anim",
         "var" to "lantern.anim",
@@ -97,6 +98,7 @@ class LanternCommand : CommandExecutor, TabCompleter {
                 NetworkHandler.sendOpenGui(target, screenId)
                 sender.sendMessage("${ChatColor.GREEN}已为 ${target.name} 打开界面 '$screenId'。")
             }
+            "uisend" -> handleUiSend(sender, args)
             "give" -> handleGive(sender, args)
             "anim" -> handleAnim(sender, args)
             "skill" -> handleSkill(sender, args)
@@ -137,6 +139,8 @@ class LanternCommand : CommandExecutor, TabCompleter {
                 "open" -> UiConfigurations.getScreens()
                     .mapNotNull { it.get("id")?.asString }
                     .filter { it.startsWith(args[1] ?: "", ignoreCase = true) }
+                "uisend" -> Bukkit.getOnlinePlayers().map { it.name }
+                    .filter { it.startsWith(args[1] ?: "", ignoreCase = true) }
                 "give" -> CacheHandler.blockModels.keys
                     .filter { it.startsWith(args[1] ?: "", ignoreCase = true) }
                 "anim" -> listOf("play", "stop", "pause", "resume", "seek")
@@ -170,6 +174,10 @@ class LanternCommand : CommandExecutor, TabCompleter {
             }
             3 -> when (args[0]?.lowercase()) {
                 "open", "give", "costume" -> Bukkit.getOnlinePlayers().map { it.name }
+                    .filter { it.startsWith(args[2] ?: "", ignoreCase = true) }
+                "uisend" -> UiConfigurations.getScreens()
+                    .filter { it.has("scripts") }
+                    .mapNotNull { it.get("id")?.asString }
                     .filter { it.startsWith(args[2] ?: "", ignoreCase = true) }
                 "lock" -> org.lantern.input.InputLockManager.ACTIONS
                     .filter { it.startsWith(args[2] ?: "", ignoreCase = true) }
@@ -690,6 +698,7 @@ class LanternCommand : CommandExecutor, TabCompleter {
         "基础" to listOf(
             HelpEntry("lantern reload", "", "重载全部配置并推送在线玩家"),
             HelpEntry("lantern open", "<界面ID> [玩家]", "打开 UI 界面"),
+            HelpEntry("lantern uisend", "<玩家> <界面ID> <事件名> [JSON]", "给界面脚本发消息（脚本里 server.on 接收）"),
             HelpEntry("lantern give", "<方块ID> [玩家] [数量]", "给予自定义方块"),
             HelpEntry("lantern wardrobe", "[玩家]", "打开衣橱")
         ),
@@ -730,6 +739,39 @@ class LanternCommand : CommandExecutor, TabCompleter {
             sender.sendMessage("${ChatColor.DARK_AQUA}$title")
             visibleEntries.forEach { helpLine(sender, it.path, it.argsSpec, it.desc) }
         }
+    }
+
+    // ============ 界面脚本消息 ============
+
+    /**
+     * /lantern uisend <玩家> <界面ID> <事件名> [JSON]
+     *
+     * 给客户端界面脚本推一条消息（脚本里 `server.on(事件名, fn)` 接收），
+     * 让 keys.yml、MythicMobs 等只会跑命令的地方也能驱动界面脚本。JSON 可以带空格，第四个参数起全部拼回去
+     */
+    private fun handleUiSend(sender: CommandSender, args: Array<out String?>) {
+        val playerRaw = args.getOrNull(1)
+        val screenId = args.getOrNull(2)
+        val event = args.getOrNull(3)
+        if (playerRaw == null || screenId == null || event == null) {
+            helpLine(sender, "lantern uisend", "<玩家> <界面ID> <事件名> [JSON]", "给界面脚本发消息")
+            return
+        }
+        val player = Bukkit.getPlayerExact(playerRaw) ?: run {
+            sender.sendMessage("${ChatColor.RED}玩家不在线: $playerRaw")
+            return
+        }
+        val raw = args.drop(4).filterNotNull().joinToString(" ").trim()
+        val data = if (raw.isEmpty()) {
+            null
+        } else {
+            runCatching { com.google.gson.JsonParser.parseString(raw) }.getOrElse {
+                sender.sendMessage("${ChatColor.RED}JSON 格式错误: ${it.message}")
+                return
+            }
+        }
+        NetworkHandler.sendUiScriptMessage(player, screenId, event, data)
+        sender.sendMessage("${ChatColor.GREEN}已向 ${player.name} 的界面 '$screenId' 发送 '$event'。")
     }
 
     // ============ MM 技能施放 ============

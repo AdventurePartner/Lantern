@@ -12,13 +12,20 @@ object UiConfigurations {
     private val screens = mutableListOf<JsonObject>()
     private val placeholderConfigs = mutableListOf<ScreenPlaceholderConfig>()
 
+    /** 界面脚本 `script: xxx.js` 读取的目录；[load] 时设为插件目录下的 scripts/，单元测试直接指定 */
+    internal var scriptRoot: File? = null
+
     fun getScreens(): List<JsonObject> = screens
 
     fun getPlaceholderConfigs(): List<ScreenPlaceholderConfig> = placeholderConfigs
 
+    /** 已加载的界面 id（客户端脚本消息只认这些界面） */
+    fun hasScreen(id: String): Boolean = screens.any { it.get("id")?.asString == id }
+
     fun load() {
         screens.clear()
         placeholderConfigs.clear()
+        scriptRoot = ensureDir("scripts", defaultResources = listOf("scripts/script_demo.js"))
         // .example 示例只在首次创建目录时释放，加载器只读 .yml，不会生效
         loadDir(
             "huds",
@@ -30,19 +37,31 @@ object UiConfigurations {
                 "huds/chat_panel.yml.example"
             )
         )
-        loadDir("screens", defaultResources = listOf("screens/example.yml", "screens/flex_resize.yml.example"))
+        loadDir(
+            "screens",
+            defaultResources = listOf(
+                "screens/example.yml",
+                "screens/flex_resize.yml.example",
+                "screens/script_demo.yml.example"
+            )
+        )
     }
 
-    private fun loadDir(dirName: String, defaultResources: List<String>) {
+    private fun ensureDir(dirName: String, defaultResources: List<String>): File {
         val dir = File(LanternPlugin.instance.dataFolder, dirName)
         if (!dir.exists()) {
             dir.mkdirs()
             defaultResources.forEach { runCatching { LanternPlugin.instance.saveResource(it, false) } }
         }
+        return dir
+    }
+
+    private fun loadDir(dirName: String, defaultResources: List<String>) {
+        val dir = ensureDir(dirName, defaultResources)
         dir.listFiles { f -> f.extension == "yml" }?.forEach { file ->
             runCatching {
                 val config = YamlConfiguration.loadConfiguration(file)
-                val screenJson = parseScreen(config)
+                val screenJson = parseScreen(config) { LanternPlugin.instance.logger.warning("${file.name}: $it") }
                 screens.add(screenJson)
                 // Extract placeholder config if the screen declares any
                 val screenId = config.getString("id") ?: return@runCatching
@@ -58,9 +77,10 @@ object UiConfigurations {
         }
     }
 
-    internal fun parseScreen(config: org.bukkit.configuration.ConfigurationSection): JsonObject {
+    internal fun parseScreen(config: org.bukkit.configuration.ConfigurationSection, warn: (String) -> Unit = {}): JsonObject {
         val screen = JsonObject()
-        screen.addProperty("id", config.getString("id") ?: "unknown")
+        val screenId = config.getString("id") ?: "unknown"
+        screen.addProperty("id", screenId)
         screen.addProperty("screen-type", config.getString("screen-type") ?: "hud")
         config.getString("match-title")?.let { screen.addProperty("match-title", it) }
         config.getString("match-screen")?.let { screen.addProperty("match-screen", it) }
@@ -88,7 +108,57 @@ object UiConfigurations {
 
         // parse root component tree
         config.getConfigurationSection("root")?.let { screen.add("root", parseNode(it)) }
+        parseScripts(screenId, config.get("script"), warn)?.let { screen.add("scripts", it) }
         return screen
+    }
+
+    /**
+     * 界面脚本 `script`：单个字符串或列表，客户端按顺序在同一个界面作用域里执行。
+     * 不含换行、以 .js 结尾的值是 scripts/ 目录下的文件，其余按内联代码；
+     * 下发 `[{name, source}]`，name 是客户端报错时显示的文件名。
+     * packet 5 没有字段表，加这个键不改协议版本，旧客户端会忽略它。
+     */
+    private fun parseScripts(screenId: String, raw: Any?, warn: (String) -> Unit): JsonArray? {
+        val entries = when (raw) {
+            null -> return null
+            is List<*> -> raw.mapNotNull { it?.toString() }
+            else -> listOf(raw.toString())
+        }
+        val array = JsonArray()
+        entries.forEachIndexed { index, entry ->
+            val trimmed = entry.trim()
+            if (trimmed.isEmpty()) return@forEachIndexed
+            val name: String
+            val source: String
+            if (!trimmed.contains('\n') && trimmed.endsWith(".js", ignoreCase = true)) {
+                val root = scriptRoot
+                val file = root?.let { resolveScriptFile(it, trimmed) }
+                if (file == null) {
+                    warn("界面 '$screenId' 的脚本 '$trimmed' 不存在或不在 scripts/ 目录内，已跳过")
+                    return@forEachIndexed
+                }
+                name = trimmed.replace('\\', '/')
+                source = file.readText(Charsets.UTF_8)
+            } else {
+                name = if (entries.size > 1) "$screenId#inline${index + 1}" else "$screenId#inline"
+                source = entry
+            }
+            array.add(JsonObject().also {
+                it.addProperty("name", name)
+                it.addProperty("source", source)
+            })
+        }
+        return array.takeIf { it.size() > 0 }
+    }
+
+    /** 只认 [root] 内的相对路径：绝对路径、盘符和 `..` 一律拒绝，避免读到插件目录以外的文件 */
+    internal fun resolveScriptFile(root: File, name: String): File? {
+        val normalized = name.replace('\\', '/')
+        if (normalized.startsWith("/") || normalized.contains(':') || normalized.split('/').any { it == ".." }) return null
+        val base = root.canonicalFile
+        val file = File(base, normalized).canonicalFile
+        if (!file.path.startsWith(base.path + File.separator)) return null
+        return file.takeIf { it.isFile }
     }
 
     private fun parseNode(section: org.bukkit.configuration.ConfigurationSection): JsonObject {

@@ -2,9 +2,13 @@ package org.lantern.config
 
 import com.google.gson.JsonObject
 import org.bukkit.configuration.file.YamlConfiguration
+import java.io.File
 import java.io.StringReader
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * screens/huds yml 里 text / tooltip 的多行写法：列表与 `|` 块都要变成带 `\n` 的字符串下发，
@@ -67,5 +71,71 @@ class UiConfigurationsTest {
         assertEquals(null, UiConfigurations.textValue(null))
         assertEquals("42", UiConfigurations.textValue(42))
         assertEquals("a\n\nc", UiConfigurations.textValue(listOf("a", null, "c")))
+    }
+
+    @Test
+    fun `script list mixes files and inline code in order`() = withScriptRoot { root ->
+        File(root, "lib").mkdirs()
+        File(root, "lib/common.js").writeText("var shared = 1;", Charsets.UTF_8)
+        File(root, "shop.js").writeText("ui.on('open', () => {});", Charsets.UTF_8)
+        val warnings = mutableListOf<String>()
+
+        val scripts = parseYaml(
+            """
+            id: shop
+            screen-type: gui
+            script:
+              - lib/common.js
+              - shop.js
+              - |
+                console.log('inline')
+            root:
+              type: panel
+            """.trimIndent(),
+            warnings
+        ).getAsJsonArray("scripts")
+
+        assertEquals(listOf("lib/common.js", "shop.js", "shop#inline3"), scripts.map { it.asJsonObject.get("name").asString })
+        assertEquals("var shared = 1;", scripts[0].asJsonObject.get("source").asString)
+        assertEquals("console.log('inline')\n", scripts[2].asJsonObject.get("source").asString)
+        assertTrue(warnings.isEmpty())
+    }
+
+    @Test
+    fun `single inline script is named after the screen`() = withScriptRoot {
+        val scripts = parseYaml("id: hud\nscript: \"ui.on('tick', () => {})\"\nroot:\n  type: panel", mutableListOf())
+            .getAsJsonArray("scripts")
+        assertEquals("hud#inline", scripts[0].asJsonObject.get("name").asString)
+    }
+
+    @Test
+    fun `script files outside the scripts directory are refused`() = withScriptRoot { root ->
+        File(root.parentFile, "secret.js").writeText("x", Charsets.UTF_8)
+        val warnings = mutableListOf<String>()
+
+        val screen = parseYaml("id: bad\nscript:\n  - ../secret.js\n  - missing.js\nroot:\n  type: panel", warnings)
+
+        assertNull(screen.get("scripts"))
+        assertEquals(2, warnings.size)
+        assertNull(UiConfigurations.resolveScriptFile(root, "/etc/passwd.js"))
+        assertNull(UiConfigurations.resolveScriptFile(root, "C:/Windows/evil.js"))
+    }
+
+    private fun parseYaml(text: String, warnings: MutableList<String>): JsonObject {
+        val config = YamlConfiguration.loadConfiguration(StringReader(text))
+        return UiConfigurations.parseScreen(config) { warnings.add(it) }
+    }
+
+    private fun withScriptRoot(block: (File) -> Unit) {
+        val base = Files.createTempDirectory("lantern-scripts").toFile()
+        val root = File(base, "scripts").also { it.mkdirs() }
+        val previous = UiConfigurations.scriptRoot
+        UiConfigurations.scriptRoot = root
+        try {
+            block(root)
+        } finally {
+            UiConfigurations.scriptRoot = previous
+            base.deleteRecursively()
+        }
     }
 }

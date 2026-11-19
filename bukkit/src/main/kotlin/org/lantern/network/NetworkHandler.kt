@@ -44,6 +44,8 @@ object NetworkHandler {
     /** lantern:main 的 opcode：22 世界图片配置 / 23 世界图片实例指令（与客户端分发表对齐） */
     private const val WORLD_IMAGES_PACKET_ID = 22
     private const val WORLD_IMAGE_COMMAND_PACKET_ID = 23
+    /** 24 界面脚本消息（服务端 → 脚本 server.on） */
+    private const val UI_SCRIPT_MESSAGE_PACKET_ID = 24
     private val chunkMessageIds = AtomicInteger()
     private val reportedSchemaMisses = ConcurrentHashMap.newKeySet<String>()
 
@@ -159,6 +161,18 @@ object NetworkHandler {
         val packet = JsonObject()
         packet.addProperty("screen-id", screenId)
         sendPacket(player, 6, packet)
+    }
+
+    /**
+     * packetId 24：推给客户端界面脚本的消息，脚本里 `server.on(event, fn)` 接收；[data] 为 null 时脚本收到 null。
+     * 玩家没打开那个界面时脚本照样收到（HUD 与提前准备数据都要用），没写脚本的界面直接忽略
+     */
+    fun sendUiScriptMessage(player: Player, screenId: String, event: String, data: com.google.gson.JsonElement? = null) {
+        val packet = JsonObject()
+        packet.addProperty("screen-id", screenId)
+        packet.addProperty("event", event)
+        if (data != null && !data.isJsonNull) packet.add("data", data)
+        sendPacket(player, UI_SCRIPT_MESSAGE_PACKET_ID, packet)
     }
 
     fun sendCharactersPacket(player: Player, config: FileConfiguration) {

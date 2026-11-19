@@ -1,0 +1,125 @@
+# 界面脚本示例：改名为 script_demo.yml 后 /lantern reload，再 /lantern open script_demo 打开。
+#
+# 脚本在 plugins/Lantern/scripts/script_demo.js（首次创建 scripts/ 目录时释放），演示：
+# - 选项卡：点「计数」「列表」切换页面，隐藏的页面用 display: none，不占位置；
+# - 计数按钮改文字，打开期间每 tick 刷新血量；
+# - 输入框回车或点「添加」往列表里加一行，每行的「删除」按钮删掉自己；
+# - 「发给服务端」发出 ping 消息，服务端回复 pong 后显示在下面。没有附属插件时可以在控制台模拟回复：
+#   /lantern uisend <玩家> script_demo pong {"message":"你好"}
+id: script_demo
+screen-type: gui
+script: script_demo.js
+placeholders:
+  - "%player_name%"
+update-interval: 2000
+
+styles:
+  row:
+    display: flex
+    flex-direction: row
+    align-items: center
+    gap: 4
+  tab:
+    width: 50
+    height: 14
+
+root:
+  type: div
+  style:
+    display: flex
+    justify-content: center
+    align-items: center
+  children:
+    - type: div
+      style:
+        width: 240
+        display: flex
+        align-items: stretch
+        gap: 6
+        padding: 8
+        background: "#E0101018"
+      children:
+        - type: div
+          style-ref: row
+          children:
+            - type: text
+              id: title
+              text: "§l脚本示例"
+              style:
+                flex-grow: 1
+            - type: button
+              text: "关闭"
+              action: close
+              style:
+                width: 36
+                height: 14
+        - type: div
+          style-ref: row
+          children:
+            - { type: button, id: tab-counter, text: "计数", style-ref: tab }
+            - { type: button, id: tab-list, text: "列表", style-ref: tab }
+        # 计数页
+        - type: div
+          id: page-counter
+          style:
+            display: flex
+            gap: 4
+          children:
+            - type: div
+              style-ref: row
+              children:
+                - type: text
+                  id: count
+                  text: "点了 0 次"
+                  style:
+                    flex-grow: 1
+                - type: button
+                  id: plus
+                  text: "+1"
+                  style:
+                    width: 30
+                    height: 14
+            - type: text
+              id: hp
+              text: ""
+        # 列表页：默认隐藏，脚本切换时把 display 改成 flex
+        - type: div
+          id: page-list
+          style:
+            display: none
+            gap: 3
+          children:
+            - type: div
+              style-ref: row
+              children:
+                - type: input
+                  id: new-item
+                  placeholder: "输入内容后回车"
+                  style:
+                    flex-grow: 1
+                    height: 14
+                - type: button
+                  id: add
+                  text: "添加"
+                  style:
+                    width: 36
+                    height: 14
+            - type: div
+              id: items
+              style:
+                display: flex
+                gap: 2
+        - type: div
+          style-ref: row
+          children:
+            - type: button
+              id: ping
+              text: "发给服务端"
+              style:
+                width: 70
+                height: 14
+            - type: text
+              id: reply
+              text: "§7服务端回复会显示在这里"
+              style:
+                flex-grow: 1
