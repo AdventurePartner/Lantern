@@ -10,6 +10,7 @@ import org.lantern.uix.layout.LayoutRect
 import org.lantern.uix.layout.LayoutResult
 import org.lantern.uix.layout.WidgetGeometry
 import org.lantern.uix.renderer.UixRenderContext
+import org.lantern.uix.style.Display
 import org.lantern.uix.style.StyleProperty
 import org.lantern.uix.util.ColorUtil
 import org.lantern.uix.widget.IWidget
@@ -57,7 +58,7 @@ object ResizeHandles {
      */
     internal fun begin(widget: IWidget, box: LayoutRect, localX: Int, localY: Int, mouseX: Int, mouseY: Int): Drag? {
         val mode = ResizeMode.of(widget.style)
-        if (mode == ResizeMode.NONE || !widget.style.getBoolean(StyleProperty.VISIBLE)) return null
+        if (mode == ResizeMode.NONE || Display.isHidden(widget)) return null
         if (box.width < GRIP_SIZE || box.height < GRIP_SIZE || !gripContains(box, localX, localY)) return null
 
         val (gainX, gainY) = probeGain(widget, box)
@@ -101,7 +102,7 @@ object ResizeHandles {
     /** 在组件绘制之后画把手（父容器坐标）；`resize-handle-color` 写全透明可隐藏，改用自己的贴图。 */
     fun renderGrip(widget: IWidget, graphics: GuiGraphics, mouseX: Int, mouseY: Int) {
         val style = widget.style
-        if (ResizeMode.of(style) == ResizeMode.NONE || !style.getBoolean(StyleProperty.VISIBLE)) return
+        if (ResizeMode.of(style) == ResizeMode.NONE || Display.isHidden(widget)) return
         if (!UixRenderContext.interactive) return
         val box = WidgetGeometry.box(widget)
         if (box.width < GRIP_SIZE || box.height < GRIP_SIZE) return

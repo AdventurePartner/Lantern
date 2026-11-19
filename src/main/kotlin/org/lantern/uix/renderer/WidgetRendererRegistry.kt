@@ -14,6 +14,7 @@ import org.lantern.uix.renderer.impl.ProgressBarRenderer
 import org.lantern.uix.renderer.impl.SlotRenderer
 import org.lantern.uix.renderer.impl.TextRenderer
 import org.lantern.uix.renderer.impl.VanillaElementRenderer
+import org.lantern.uix.style.Display
 import org.lantern.uix.style.StyleRule
 import org.lantern.uix.widget.IWidget
 
@@ -41,6 +42,8 @@ object WidgetRendererRegistry {
 
     /** [mouseX]/[mouseY] 与组件区域同一坐标系（父容器坐标）。 */
     fun render(widget: IWidget, graphics: GuiGraphics, mouseX: Int, mouseY: Int, delta: Float) {
+        // display: none 在这里统一跳过（各渲染器只认 visible），1.21.10/11 的渲染器副本不用跟着改
+        if (Display.isNone(widget)) return
         if (!renderClipped(widget, graphics, mouseX, mouseY, delta)) return
         // resize 把手盖在组件和它的子组件之上
         ResizeHandles.renderGrip(widget, graphics, mouseX, mouseY)

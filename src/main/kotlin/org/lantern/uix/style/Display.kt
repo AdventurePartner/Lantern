@@ -1,0 +1,19 @@
+package org.lantern.uix.style
+
+import org.lantern.uix.widget.IWidget
+
+/**
+ * 两种隐藏：`visible: false` 不画、不参与命中，但仍占布局位置（同 CSS 的 visibility: hidden）；
+ * `display: none` 连位置也不占，flex 里后面的兄弟组件会补上来。
+ */
+object Display {
+
+    fun isNone(style: StyleRule): Boolean =
+        (style.get(StyleProperty.DISPLAY) as? String)?.trim()?.equals("none", ignoreCase = true) == true
+
+    fun isNone(widget: IWidget): Boolean = isNone(widget.style)
+
+    /** 不画也不参与命中（两种隐藏都算）。 */
+    fun isHidden(widget: IWidget): Boolean =
+        !widget.style.getBoolean(StyleProperty.VISIBLE) || isNone(widget.style)
+}

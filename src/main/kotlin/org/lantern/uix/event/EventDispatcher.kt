@@ -5,6 +5,7 @@ import org.lantern.uix.interaction.ResizeHandles
 import org.lantern.uix.layout.LayoutRect
 import org.lantern.uix.layout.Overflow
 import org.lantern.uix.layout.WidgetGeometry
+import org.lantern.uix.style.Display
 import org.lantern.uix.style.StyleProperty
 import org.lantern.uix.widget.IWidget
 import org.lantern.uix.widget.slot.HotbarSelectionWidgetImpl
@@ -263,10 +264,6 @@ object EventDispatcher {
     private fun styleY(component: IComponent): Int =
         (component as? IWidget)?.style?.getInt(StyleProperty.Y) ?: 0
 
-    private fun isVisible(component: IComponent): Boolean {
-        if (component is IWidget) {
-            return component.style.getBoolean(StyleProperty.VISIBLE)
-        }
-        return true
-    }
+    private fun isVisible(component: IComponent): Boolean =
+        component !is IWidget || !Display.isHidden(component)
 }

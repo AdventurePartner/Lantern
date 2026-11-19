@@ -6,6 +6,7 @@ import org.lantern.uix.enums.Anchor
 import org.lantern.uix.enums.FlexDirection
 import org.lantern.uix.enums.JustifyContent
 import org.lantern.uix.enums.ResizeMode
+import org.lantern.uix.style.Display
 import org.lantern.uix.style.StyleProperty
 import org.lantern.uix.style.StyleRule
 import org.lantern.uix.widget.IWidget
@@ -105,11 +106,11 @@ object LayoutEngine {
         flex(panel, contentW, contentH, contentPercentH, result, padding.left, padding.top)
 
         panel.children.forEach { child ->
-            if (isAbsolute(child)) layoutAbsoluteChild(child, width, height, percentH, result)
+            if (isAbsolute(child) && !Display.isNone(child)) layoutAbsoluteChild(child, width, height, percentH, result)
         }
 
         panel.children.forEach { child ->
-            if (child is PanelWidgetImpl) {
+            if (child is PanelWidgetImpl && !Display.isNone(child)) {
                 val childPercentBase = if (isAbsolute(child)) percentH else contentPercentH
                 result.get(child)?.let {
                     layoutPanel(child, it.width, it.height, definiteHeight(child, childPercentBase) != null, result)
@@ -124,6 +125,7 @@ object LayoutEngine {
      */
     private fun layoutFreeform(panel: PanelWidgetImpl, width: Int, percentH: Int?, result: LayoutResult) {
         panel.children.forEach { child ->
+            if (Display.isNone(child)) return@forEach
             val needsRect = (child is PanelWidgetImpl && isFlex(child.style)) ||
                 LayoutOverrides.has(child) ||
                 isPercent(child.style, StyleProperty.WIDTH) ||
@@ -187,7 +189,7 @@ object LayoutEngine {
         val mainAvail = if (isRow) contentW else contentH
         val crossAvail = if (isRow) contentH else contentW
 
-        val items = panel.children.filter { !isAbsolute(it) }.map { flexItem(it, isRow, contentW, contentH, percentH) }
+        val items = inFlow(panel).map { flexItem(it, isRow, contentW, contentH, percentH) }
         if (items.isEmpty()) return MeasuredSize(0, 0)
 
         val lines = if (isWrap(style) && mainAvail != null) breakLines(items, mainAvail, gap) else listOf(items)
@@ -484,6 +486,7 @@ object LayoutEngine {
     }
 
     private fun measureUncached(widget: IWidget, availW: Int?, cbW: Int?, cbH: Int?): MeasuredSize {
+        if (Display.isNone(widget)) return MeasuredSize(0, 0)
         val definiteW = definiteWidth(widget, cbW)?.let { clampWidth(widget, it, cbW) }
         val definiteH = definiteHeight(widget, cbH)?.let { clampHeight(widget, it, cbH) }
         val size = measureContent(widget, definiteW, definiteH, availW, cbW, cbH)
@@ -596,6 +599,7 @@ object LayoutEngine {
         var height = 0
 
         widget.children.forEach { child ->
+            if (Display.isNone(child)) return@forEach
             val childSize = measure(child, null, cbW, cbH)
             val x = child.style.getInt(StyleProperty.X)
             val y = child.style.getInt(StyleProperty.Y)
@@ -617,7 +621,7 @@ object LayoutEngine {
             widget is TextWidgetImpl && !TextLines.isNoWrap(style) ->
                 TextLines.minContentWidth(Minecraft.getInstance().font, widget.text)
             widget is PanelWidgetImpl && isFlex(style) -> {
-                val children = widget.children.filter { !isAbsolute(it) }
+                val children = inFlow(widget)
                 val mins = children.map { minContentWidth(it, null, null) + Edges.parseMargin(it.style).horizontal }
                 val content = if (direction(style) == FlexDirection.ROW && !isWrap(style)) {
                     mins.sum() + style.getInt(StyleProperty.GAP) * (children.size - 1).coerceAtLeast(0)
@@ -654,9 +658,9 @@ object LayoutEngine {
         return result
     }
 
-    /** 写了任一 flex 属性的容器按 flex 排列；单独写 gap 不触发。 */
+    /** 写了任一 flex 属性的容器按 flex 排列；单独写 gap 不触发，`display: none` 不算。 */
     private fun isFlex(style: StyleRule): Boolean =
-        style.get(StyleProperty.DISPLAY) != null ||
+        (style.get(StyleProperty.DISPLAY) != null && !Display.isNone(style)) ||
             style.get(StyleProperty.FLEX_DIRECTION) != null ||
             style.get(StyleProperty.JUSTIFY_CONTENT) != null ||
             style.get(StyleProperty.ALIGN_ITEMS) != null ||
@@ -669,6 +673,10 @@ object LayoutEngine {
 
     private fun isAbsolute(widget: IWidget): Boolean =
         widget.style.getString(StyleProperty.POSITION, "") == "absolute"
+
+    /** 参与 flex 排列的子组件：锚点定位的另排，`display: none` 的不占位。 */
+    private fun inFlow(panel: PanelWidgetImpl): List<IWidget> =
+        panel.children.filter { !isAbsolute(it) && !Display.isNone(it) }
 
     private fun isPercent(style: StyleRule, property: StyleProperty): Boolean =
         (style.get(property) as? String)?.trim()?.endsWith("%") == true

@@ -4,6 +4,7 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.world.inventory.AbstractContainerMenu
 import org.lantern.internal.storage.OverlayMatch
 import org.lantern.uix.layout.LayoutCache
+import org.lantern.uix.style.Display
 import org.lantern.uix.style.StyleProperty
 import org.lantern.uix.widget.IWidget
 import org.lantern.uix.widget.panel.PanelWidgetImpl
@@ -40,9 +41,9 @@ object SlotLayoutManager {
         for (match in matches) {
             if (!SlotWidgetImpl.containsSlot(match.rootWidget)) continue
             OverlayRenderer.layoutMatch(match, container, panel)
-            walk(match.rootWidget, 0, 0) { widget, absX, absY ->
+            walk(match.rootWidget, 0, 0, false) { widget, absX, absY, ancestorNone ->
                 val bridge = widget.resolve(menu) as? SlotMutableBridge ?: return@walk
-                if (widget.style.getBoolean(StyleProperty.VISIBLE)) {
+                if (!ancestorNone && !Display.isHidden(widget)) {
                     bridge.`lantern$setSlotX`(absX - panel.`lantern$getLeftPos`())
                     bridge.`lantern$setSlotY`(absY - panel.`lantern$getTopPos`())
                 } else {
@@ -79,14 +80,16 @@ object SlotLayoutManager {
     /**
      * 递归累加布局坐标：根 rect 为绝对屏幕坐标（容器锚定时已含 leftPos/topPos），
      * 子组件 rect 为父容器局部坐标（与 EventDispatcher 命中测试同一坐标系约定）。
+     * [ancestorNone]：祖先里有 `display: none`，整棵子树都不画，槽位跟着藏起来。
      */
-    private fun walk(widget: IWidget, accX: Int, accY: Int, visit: (SlotWidgetImpl, Int, Int) -> Unit) {
+    private fun walk(widget: IWidget, accX: Int, accY: Int, ancestorNone: Boolean, visit: (SlotWidgetImpl, Int, Int, Boolean) -> Unit) {
         val rect = LayoutCache.findRect(widget)
         val x = accX + (rect?.x ?: widget.style.getInt(StyleProperty.X))
         val y = accY + (rect?.y ?: widget.style.getInt(StyleProperty.Y))
-        if (widget is SlotWidgetImpl) visit(widget, x, y)
+        if (widget is SlotWidgetImpl) visit(widget, x, y, ancestorNone)
         if (widget is PanelWidgetImpl) {
-            for (child in widget.children) walk(child, x, y, visit)
+            val none = ancestorNone || Display.isNone(widget)
+            for (child in widget.children) walk(child, x, y, none, visit)
         }
     }
 }
