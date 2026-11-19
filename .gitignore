@@ -56,3 +56,4 @@ bukkit/src/main/resources/animations.yml
 /docs/player-action-plan.md
 /docs/_local-*.md
 /.mc-src/
+/pumpkin/target/
