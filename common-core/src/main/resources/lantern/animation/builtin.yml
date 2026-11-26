@@ -1,0 +1,160 @@
+# ============================================
+# Lantern 内置动画定义
+# ============================================
+#
+# 人形骨架、人形动画图与几个基础动作。外观/模型配置写
+#   animation: {graph: lantern:humanoid, library: 动画库路径, clips: {键: 剪辑名}}
+# 就能直接用；自己的图写 `extends: lantern:humanoid`，只改要改的部分。
+#
+# 剪辑键（clips 里映射到动画文件中的剪辑名，没映射的键对应的状态/选项会被跳过）：
+#   移动  idle walk sprint sneak sneak_walk falling climb
+#         swim swim_move fly_static fly_move ride ride_move
+#   跳跃  jump sprint_jump landing
+#   姿态  use_bow_main use_bow_off use_shield_main use_shield_off use_eat
+#         hold_sword hold_axe hold_pickaxe hold_shovel hold_hoe hold_bow
+#         hold_crossbow hold_shield hold_trident hold_mace
+#   动作  attack_right attack_left hurt heal spawn death
+#   头部  head（叠加层：动画里写 "head": {"rotation": ["query.pitch", "query.yaw", 0]}）
+#
+# 这份定义复刻了旧版固定状态机的全部判定与手感：位移实测、0.6 秒空中确认才进跌落、
+# 疾跑 150ms 滞回、状态 150ms 驻留防抖、步态同步相位、出招时腿让给移动……
+
+rigs:
+  lantern:humanoid:
+    masks:
+      upper_body: [body, head, rightarm, rightforearm, leftarm, leftforearm, rightitem, leftitem, rightshield, leftshield]
+      lower_body: {rest-of: upper_body}
+
+graphs:
+  lantern:humanoid:
+    rig: lantern:humanoid
+    clipsets:
+      default: {clips: {}}
+    params:
+      # 疾跑滞回：持续 150ms 才进入、松开立刻退出（isSprinting 边界抖动会让走/跑反复换片）
+      sprinting: {expr: "q.is_sprinting && q.is_moving", delay: {rise: 0.15, fall: 0}}
+      # 腿部让位：下层真的需要腿（移动中、跳跃中、全身动作在播）时，上身出招把腿交出去；
+      # 原地出招腿跟着动作走。150ms 平滑，起步停步不突变
+      leg_yield:
+        expr: "q.is_moving || q.in_state('base', 'jump') || q.in_state('base', 'sprint_jump') || q.layer_weight('full') > 0.01"
+        damp: 0.15
+    nodes:
+      # 地面移动：从上往下第一个满足的生效，缺剪辑就穿透到下一条
+      ground:
+        select:
+          - {when: "q.is_climbing", clip: "@climb", sync: gait}
+          - {when: "q.is_in_water && q.is_moving", clip: "@swim_move", sync: gait}
+          - {when: "q.is_in_water", clip: "@swim", sync: gait}
+          - {when: "q.is_flying && q.is_moving", clip: "@fly_move", sync: gait}
+          - {when: "q.is_flying", clip: "@fly_static", sync: gait}
+          - {when: "q.is_riding && q.is_moving", clip: "@ride_move", sync: gait}
+          - {when: "q.is_riding", clip: "@ride", sync: gait}
+          - {when: "q.is_sneaking && q.is_moving", clip: "@sneak_walk", speed: "math.clamp(q.ground_speed / 1.31, 0.5, 1.5)", sync: gait}
+          - {when: "q.is_sneaking", clip: "@sneak", loop: hold}
+          # 跌落是定格姿态：离开时零过渡直切，否则落地后收腿姿态会露出来
+          - {when: "!q.is_on_ground && q.air_time > 0.6", clip: "@falling", loop: hold, exit: 0}
+          - {when: "v.sprinting > 0.5", clip: "@sprint", speed: "math.clamp(q.ground_speed / 5.6, 0.5, 1.5)", sync: gait}
+          - {when: "q.is_moving", clip: "@walk", speed: "math.clamp(q.ground_speed / 4.3, 0.5, 1.5)", sync: gait}
+          - {clip: "@idle", sync: gait}
+        min-time: 0.15
+
+      locomotion:
+        states:
+          ground: ground
+          jump: {clip: "@jump", loop: hold}
+          sprint_jump: {clip: "@sprint_jump", loop: hold}
+        transitions:
+          # 疾跑中起跳优先 sprint_jump，没有这段剪辑就落到普通 jump
+          - {from: ground, to: sprint_jump, trigger: jump, when: "q.is_sprinting", duration: 0.1, priority: 1}
+          - {from: ground, to: jump, trigger: jump, duration: 0.1}
+          # 跳跃停在末帧直到落地；落地后快速让位
+          - {from: [jump, sprint_jump], to: ground, trigger: land, duration: 0.05}
+          # 没等到落地边沿（跳上方块、空中很久）：播完后在地面就回去，空中超过 0.6 秒交给跌落
+          - {from: [jump, sprint_jump], to: ground, after: "100%", when: "q.is_on_ground || q.air_time > 0.6", duration: 0.1}
+          - {from: [jump, sprint_jump], to: ground, when: "q.is_in_water || q.is_climbing || q.is_flying || q.is_riding", duration: 0.1}
+
+      # 上身姿态：使用物品优先于持物
+      posture:
+        select:
+          - {when: "(q.using == 'bow' || q.using == 'crossbow') && q.using_main_hand", clip: "@use_bow_main", loop: hold}
+          - {when: "(q.using == 'bow' || q.using == 'crossbow') && !q.using_main_hand", clip: "@use_bow_off", loop: hold}
+          - {when: "q.using == 'shield' && q.using_main_hand", clip: "@use_shield_main", loop: hold}
+          - {when: "q.using == 'shield' && !q.using_main_hand", clip: "@use_shield_off", loop: hold}
+          - {when: "q.using == 'eat' || q.using == 'drink'", clip: "@use_eat", loop: hold}
+          - {when: "!q.is_using_item && q.mainhand_type == 'sword'", clip: "@hold_sword", loop: hold}
+          - {when: "!q.is_using_item && q.mainhand_type == 'axe'", clip: "@hold_axe", loop: hold}
+          - {when: "!q.is_using_item && q.mainhand_type == 'pickaxe'", clip: "@hold_pickaxe", loop: hold}
+          - {when: "!q.is_using_item && q.mainhand_type == 'shovel'", clip: "@hold_shovel", loop: hold}
+          - {when: "!q.is_using_item && q.mainhand_type == 'hoe'", clip: "@hold_hoe", loop: hold}
+          - {when: "!q.is_using_item && q.mainhand_type == 'bow'", clip: "@hold_bow", loop: hold}
+          - {when: "!q.is_using_item && q.mainhand_type == 'crossbow'", clip: "@hold_crossbow", loop: hold}
+          - {when: "!q.is_using_item && q.mainhand_type == 'shield'", clip: "@hold_shield", loop: hold}
+          - {when: "!q.is_using_item && q.mainhand_type == 'trident'", clip: "@hold_trident", loop: hold}
+          - {when: "!q.is_using_item && q.mainhand_type == 'mace'", clip: "@hold_mace", loop: hold}
+        min-time: 0.15
+
+      # 原版死亡（没被服务端死亡演出接管）：停在末帧。服务端演出的死亡动作还停在末帧时不重播
+      death:
+        select:
+          - {when: "!q.is_alive && !q.is_acting", clip: "@death", loop: hold}
+
+    layers:
+      # 合成顺序：移动 < 全身动作 < 上身姿态 < 上身出招 < 头部叠加 < 死亡
+      - {name: base, node: locomotion}
+      - {name: full, slot: full}
+      - {name: posture, node: posture}
+      # 出招层：上身旋转满权重；位移与缩放表达整体重心，跟腿一起让位（躯干与腿同幅下沉才不脱节）
+      - name: upper
+        slot: upper
+        mask:
+          upper_body: {rot: 1, pos: "1 - v.leg_yield", scale: "1 - v.leg_yield"}
+          lower_body: "1 - v.leg_yield"
+      # 头随视角：叠加在既有姿态上，走路时头部原本的摆动不会被抹掉；死了就停
+      - {name: look, node: "@head", blend: additive, weight: "q.is_alive"}
+      - {name: death, node: death}
+
+    actions: [lantern:attack, lantern:landing, lantern:spawn, lantern:hurt, lantern:heal]
+
+actions:
+  # 挥手时左右交替（每个客户端按自己看到的挥手播放）。配了自己的连招就在图里把它换掉：
+  #   actions: [-lantern:attack, +my_combo]
+  lantern:attack:
+    trigger: attack
+    authority: local
+    slot: upper
+    window: 0
+    blend: {in: 0.1, out: 0.05}
+    steps:
+      - {clip: "@attack_right"}
+      - {clip: "@attack_left"}
+
+  lantern:landing:
+    trigger: land
+    slot: full
+    priority: -5
+    clip: "@landing"
+    blend: {in: 0.1, out: 0.05}
+
+  lantern:spawn:
+    trigger: spawn
+    slot: full
+    priority: -5
+    clip: "@spawn"
+    blend: {in: 0, out: 0.05}
+
+  # 致命一击也会有受击红闪：死了就不演受击，免得挡住死亡层
+  lantern:hurt:
+    trigger: hurt
+    when: "q.is_alive"
+    slot: full
+    priority: -10
+    clip: "@hurt"
+    blend: {in: 0.05, out: 0.15}
+
+  lantern:heal:
+    trigger: heal
+    when: "q.is_alive"
+    slot: full
+    priority: -10
+    clip: "@heal"
+    blend: {in: 0.15, out: 0.15}
