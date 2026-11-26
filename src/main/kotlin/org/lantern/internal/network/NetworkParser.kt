@@ -27,7 +27,6 @@ import org.lantern.costume.slot.CostumeSlot
 import org.lantern.costume.wrapper.CostumeModelWrapper
 import org.lantern.internal.handler.TextureHandler
 import org.lantern.model.handler.RendererHandler
-import org.lantern.core.anim.statemap.AnimationStateMapping
 import net.minecraft.resources.ResourceLocation
 
 import org.lantern.platform.IdentifierBridge
@@ -37,25 +36,16 @@ import java.util.concurrent.ConcurrentHashMap
 object NetworkParser {
 
     /**
-     * packetId 15（动画播控）的处理器，由支持运行时动画控制的客户端平台注册。
-     * action: play | stop | pause | resume | seek；
-     * seek 时 seekSeconds 为跳转目标（秒），其他 action 为 -1。
-     * toCombatLayer 由 layer 字段决定：combat = 上身出招层（腿保持移动状态），
-     * 缺省 motion = 全身运动层（压住行走）。
-     * 目标可以是实体（entityModels 条目）或玩家（host-driven 外观）。
-     * library：可选，剪辑所在动画库（file 字段）；null = 用目标当前绑定的库。
-     * seq：服务端实例序号（-1 = 无），finish 回带用于按实例匹配。
-     * exitTicks：播完清层的退出过渡 tick（-1 = 沿用起手过渡）。
-     * 未注册的平台忽略该包。
+     * packetId 25 ~ 30（动画定义、参数、触发器、动作播放与控制、调试叠层）的处理器，
+     * 由各端注册到 [org.lantern.anim.AnimClient]。未注册的平台忽略这些包
      */
-    var animationControlHandler: ((uuid: UUID, action: String, animation: String, transition: Int, loop: Boolean, speed: Float, seekSeconds: Float, uninterruptible: Boolean, toCombatLayer: Boolean, library: String?, seq: Long, exitTicks: Int) -> Unit)? =
-        null
+    var animationHandler: ((packetId: Int, obj: JsonObject) -> Unit)? = null
 
     /**
-     * C2S 动画生命周期事件上报（如 once 播完），由各平台网络层注册发送实现。
-     * 事件类型: "finish"
+     * 发送一个已编码的 lantern:main C2S 帧（动作起播 / 请求 / 播完），由各平台网络层注册。
+     * 返回是否发出去了（服务端没注册 lantern:main 时为 false）
      */
-    var animationEventSender: ((uuid: UUID, animation: String, event: String) -> Unit)? = null
+    var frameSender: ((frame: ByteArray) -> Boolean)? = null
 
     /**
      * C2S 界面脚本消息（`server.send`），由各平台网络层注册发送实现；参数是编码好的整帧
@@ -64,33 +54,11 @@ object NetworkParser {
     var uiScriptSender: ((frame: ByteArray) -> Boolean)? = null
 
     /**
-     * packetId 17（molang 变量同步）的处理器，由实现了表达式动画求值的客户端平台注册。
-     * 参数: (实体UUID, 变量名 -> 值字符串)；值可为数字或表达式，空串 = 删除该变量。
-     * 未注册的平台忽略该包。
-     */
-    var molangVariableHandler: ((uuid: UUID, vars: Map<String, String>) -> Unit)? = null
-
-    /**
      * packetId 18 相机演出指令（lock/unlock/shake/fov/offset/clear）的处理器，
      * 由实现了相机控制的客户端平台注册。
      * "shoulder"（越肩参数）由共享 [org.lantern.core.camera.ShoulderCameraState] 直写，不经此 handler。
      */
     var cameraActionHandler: ((action: String, obj: JsonObject) -> Unit)? = null
-
-    /**
-     * packetId 19 玩家主动动作定义（按键触发的翻滚等），由支持本地动作触发的平台注册。
-     * 载荷整体交给平台侧解析——动作定义引用的剪辑与层语义是平台动画内核的概念。
-     *
-     * 载荷形如 { "actions": [ ... ] }，每项两种形态：
-     *   方向动作 { id, key, file, directions:{forward:.., left:..}, transition,
-     *              exit-transition, cooldown, layer, exclusive, uninterruptible,
-     *              invulnerable, suppress-vanilla-attack, distance, dash-duration,
-     *              vertical, airborne, require-ground }
-     *   连招     { id, trigger:"attack", costume, file, layer,
-     *              steps:[{animation, cancel-at, window, transition, exit-transition}] }
-     * 触发与播放全在客户端本地：出招延迟对动作玩法敏感，服务端只下发定义。
-     */
-    var playerActionHandler: ((obj: JsonObject) -> Unit)? = null
 
     /**
      * packetId 20 载体绑定（bind / unbind），由实现了渲染重定向的客户端平台注册。
@@ -142,15 +110,13 @@ object NetworkParser {
             12 -> parseBlockPositionUpdate(obj)
             13 -> parsePlaceholderUpdate(obj)
             14 -> parseChatChannels(obj)
-            15 -> parseAnimationControl(obj)
-            17 -> parseMolangVariables(obj)
             18 -> parseCameraControl(obj)
-            19 -> playerActionHandler?.invoke(obj)
             20 -> entityBindHandler?.invoke(obj)
             21 -> inputLockHandler?.invoke(obj)
             22 -> parseWorldImageConfig(obj)
             23 -> parseWorldImageCommand(obj)
             24 -> parseUiScriptMessage(obj)
+            in 25..30 -> animationHandler?.invoke(packetId, obj)
             99 -> AssetSync.onSyncComplete(obj.get("full")?.asBoolean ?: false)
             LanternProtocol.PROTOCOL_INFO_PACKET_ID -> onProtocolInfo(obj)
         }
@@ -205,19 +171,6 @@ object NetworkParser {
                     cameraActionHandler?.invoke(action, obj)
             }
         }
-    }
-
-    private fun parseMolangVariables(obj: JsonObject) {
-        val handler = molangVariableHandler ?: return
-        val uuid = obj.get("uuid")?.asString
-            ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
-            ?: return
-        val varsObj = obj.getAsJsonObject("vars") ?: return
-        val vars = LinkedHashMap<String, String>()
-        for ((key, value) in varsObj.entrySet()) {
-            if (value.isJsonPrimitive) vars[key] = value.asString
-        }
-        if (vars.isNotEmpty()) handler(uuid, vars)
     }
 
     private fun parsePlaceholderUpdate(obj: JsonObject) {
@@ -377,24 +330,8 @@ object NetworkParser {
                 textureUrl = null
             }
 
-            val animationLocation: ResourceLocation
-            val animationStates: AnimationStateMapping
-
-            if (it.has("animations") && it.get("animations").isJsonObject) {
-                val animationsObj = it.getAsJsonObject("animations")
-                val animPath = animationsObj.get("file").asString
-                animationLocation = IdentifierBridge.of(Lantern.MOD_ID, animPath)
-
-                val statesObj = animationsObj.getAsJsonObject("states")
-                // 上身骨骼集随外观下发：换外观即换骨架，遮罩要跟着走
-                val upperBones = animationsObj.getAsJsonArray("upper-body-bones")
-                animationStates = AnimationStateMapping.fromStatesJson(statesObj, upperBones)
-            } else {
-                animationLocation = IdentifierBridge.of(
-                    Lantern.MOD_ID, "animations/costume/default.animation.json"
-                )
-                animationStates = AnimationStateMapping.default()
-            }
+            // 动画绑定在服务端打包成图，这里只带图 id；没配动画的外观为 null
+            val graph = it.get("graph")?.asString?.takeIf { g -> g.isNotEmpty() }
 
             val scale = it.get("scale")?.asFloat ?: 1.0f
             val offsetObj = it.getAsJsonObject("offset")
@@ -421,12 +358,11 @@ object NetworkParser {
                 displayName = displayName,
                 modelLocation = geo,
                 textureLocation = texture,
-                animationLocation = animationLocation,
+                graph = graph,
                 scale = scale,
                 offsetX = offsetX,
                 offsetY = offsetY,
                 offsetZ = offsetZ,
-                animationStates = animationStates,
                 textureUrl = textureUrl,
                 slot = slot,
                 boneSyncEnabled = boneSyncEnabled,
@@ -574,29 +510,6 @@ object NetworkParser {
                 BlockRendererHandler.markSectionDirtyAt(pos)
             }
         }
-    }
-
-    private fun parseAnimationControl(obj: JsonObject) {
-        val handler = animationControlHandler ?: return
-        val uuid = obj.get("uuid")?.asString
-            ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
-            ?: return
-        val action = obj.get("action")?.asString ?: return
-        val animation = obj.get("animation")?.asString ?: return
-        val transition = obj.get("transition")?.asInt ?: 0
-        val loop = obj.get("mode")?.asString != "once"
-        val speed = obj.get("speed")?.asFloat ?: 1.0f
-        val seekSeconds = obj.get("time")?.asFloat ?: -1f
-        val uninterruptible = obj.get("uninterruptible")?.asBoolean ?: false
-        // 归层：combat = 上身出招层（腿继续走），缺省 motion = 全身
-        val toCombatLayer = obj.get("layer")?.asString.equals("combat", ignoreCase = true)
-        // 指令自带动画库：技能剪辑不再绑死在目标当前的外观库上。库 id 以字符串
-        // 原样下传，命名空间的补全由消费侧的资源定位完成（common-core 不碰 ResourceLocation）
-        val library = obj.get("file")?.asString?.takeIf { it.isNotBlank() }
-        val seq = obj.get("seq")?.asLong ?: -1L
-        val exitTicks = obj.get("exit")?.asInt ?: -1
-        if (action == "seek" && seekSeconds < 0f) return
-        handler(uuid, action, animation, transition, loop, speed, seekSeconds, uninterruptible, toCombatLayer, library, seq, exitTicks)
     }
 
     /**

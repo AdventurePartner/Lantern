@@ -17,7 +17,6 @@ import org.lantern.internal.chat.ChatChannelNotificationRenderer
 import org.lantern.internal.handler.LanternReloadListener
 import org.lantern.internal.network.NetworkParser
 import org.lantern.internal.pack.LanternDynamicPackSource
-import org.lantern.model.handler.AnimationControlHandler
 import org.lantern.model.handler.RendererHandler
 import org.lantern.neoforge.block.LanternBlockClientExtensions
 import org.lantern.neoforge.block.TrackedBarrelRenderer
@@ -40,21 +39,15 @@ class LanternNeoForge(modBus: IEventBus) {
 
         NeoForgePacketNetwork.register(modBus)
         NeoForgeClientEvents.register()
-        NetworkParser.animationControlHandler = { uuid, action, animation, transition, loop, speed, seek, uninterruptible, toCombat, library, seq, exit ->
-            AnimationControlHandler.handle(uuid, action, animation, transition, loop, speed, seek, uninterruptible, toCombat, library, seq, exit)
-        }
-        NetworkParser.animationEventSender = { uuid, animation, event ->
-            NeoForgePacketNetwork.sendAnimationEvent(uuid, animation, event)
-        }
+        // C2S 4 界面脚本 server.send；C2S 5/6/7 动作起播、请求与播完
         NetworkParser.uiScriptSender = { frame -> NeoForgePacketNetwork.sendUiScriptFrame(frame) }
-        // packet 17 变量同步：只触碰 ConcurrentHashMap 且值编译无 MC 依赖，网络线程直接执行
-        org.lantern.core.anim.molang.MolangVariableStore.compiler = org.lantern.animation.GeckoLibMolang
-        NetworkParser.molangVariableHandler = org.lantern.core.anim.molang.MolangVariableStore::update
+        NetworkParser.frameSender = { frame -> NeoForgePacketNetwork.sendUiScriptFrame(frame) }
+        // packet 25 ~ 30 动画定义、参数、触发器、动作播放与控制、调试叠层
+        NetworkParser.animationHandler = org.lantern.anim.AnimClient::handle
         // packet 18 相机（shoulder + 演出指令）：NetworkParser 统一调度到主线程后更新渲染状态
         org.lantern.core.camera.CameraControl.port = org.lantern.camera.control.CameraPortNeoForge
         NetworkParser.cameraActionHandler = org.lantern.core.camera.CameraControl::handle
-        NetworkParser.playerActionHandler = org.lantern.core.action.PlayerActionDefs::load
-        // packet 20：只写 ConcurrentHashMap，与 packet 17 同理，网络线程直接执行
+        // packet 20：只写 ConcurrentHashMap，网络线程直接执行
         NetworkParser.entityBindHandler = org.lantern.core.bind.BindStore::handle
         // packet 21：写表必须与并集缓存重算同线程，收包线程非主线程时调度过去
         NetworkParser.inputLockHandler = { obj ->

@@ -14,6 +14,7 @@ import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.LivingEntity
 import org.lantern.Lantern
 import org.lantern.animation.AnimationHost
+import org.lantern.animation.applyPoseToBones
 import org.lantern.core.bind.BindStore
 import org.lantern.internal.handler.CycleHandler
 import org.lantern.internal.handler.TextureHandler
@@ -80,7 +81,7 @@ class GenericGeoRenderer<T : Entity>(
         }
 
         genericModel.getBakedModel(wrapper.modelLocation)
-        AnimationHost.applyPose(
+        applyPoseToBones(
             genericModel.animationProcessor,
             AnimationHost.drivePose(entity, wrapper),
             genericModel.initialPose
@@ -161,7 +162,7 @@ class GenericGeoRenderer<T : Entity>(
     }
 
     override fun getDeathMaxRotation(animatable: GenericReplacedEntity<T>): Float =
-        if (wrapper.animationStates.death != null) 0f else super.getDeathMaxRotation(animatable)
+        if (wrapper.hasDeathClip) 0f else super.getDeathMaxRotation(animatable)
 
     override fun getPackedOverlay(animatable: GenericReplacedEntity<T>, u: Float): Int =
         if (suppressDeathOverlay()) OverlayTexture.NO_OVERLAY else super.getPackedOverlay(animatable, u)
@@ -171,7 +172,7 @@ class GenericGeoRenderer<T : Entity>(
 
     private fun suppressDeathOverlay(): Boolean {
         val entity = currentEntity
-        return wrapper.animationStates.death != null && entity is LivingEntity && entity.isDeadOrDying
+        return wrapper.hasDeathClip && entity is LivingEntity && entity.isDeadOrDying
     }
 
     override fun shouldShowName(arg: Entity): Boolean {

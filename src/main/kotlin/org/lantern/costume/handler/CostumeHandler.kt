@@ -12,7 +12,6 @@ import org.lantern.costume.renderer.CostumeItemRenderer
 import org.lantern.costume.renderer.CostumeRenderer
 import org.lantern.costume.slot.CostumeSlot
 import org.lantern.costume.wrapper.CostumeModelWrapper
-import org.lantern.core.anim.control.AnimationControlStore
 import org.lantern.internal.asset.AssetSync
 import org.lantern.internal.asset.LanternAssets
 import org.lantern.internal.mixin.accessor.PoseStackAccessor
@@ -136,14 +135,10 @@ object CostumeHandler {
     fun assignCostume(playerUUID: UUID, costumeId: String) {
         val wrapper = costumeDefinitions[costumeId] ?: return
         val slot = wrapper.slot
-        val previous = playerCostumes.computeIfAbsent(playerUUID) { ConcurrentHashMap() }.put(slot, costumeId)
+        playerCostumes.computeIfAbsent(playerUUID) { ConcurrentHashMap() }.put(slot, costumeId)
         playerRenderers[playerUUID]?.remove(slot)
         playerAnimatables[playerUUID]?.remove(slot)
-        // 换整替外观 = 换动画库，旧库下发的强制播放在新库里查不到剪辑，留着只会在换回去时凭空续播。
-        // 同 id 重复下发（登录全量同步）不清
-        if (slot == CostumeSlot.FULL_BODY && previous != null && previous != costumeId) {
-            AnimationControlStore.stop(playerUUID, null)
-        }
+        // 换整替外观 = 换动画图：AnimationHost 下一帧发现图变了会重建实例，进行中的动作随之作废
     }
 
     fun removeCostume(playerUUID: UUID, slot: CostumeSlot? = null) {

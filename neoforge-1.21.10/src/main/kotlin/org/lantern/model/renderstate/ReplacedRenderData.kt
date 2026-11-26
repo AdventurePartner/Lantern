@@ -1,8 +1,6 @@
 package org.lantern.model.renderstate
 
 import java.util.UUID
-import org.lantern.core.anim.control.AnimationControlStore
-import org.lantern.core.anim.statemap.AnimationStateMapping
 import software.bernie.geckolib.constant.dataticket.DataTicket
 
 /**
@@ -21,9 +19,7 @@ class BindTransform(
 
 data class ReplacedRenderData(
     val rendererKey: String,
-    val animationStates: AnimationStateMapping,
     val entityUuid: UUID,
-    val forcedAnimation: AnimationControlStore.ForcedAnimation?,
     /** 渲染阶段从此字段读取骨骼姿势（绕开批量提取阶段的共享骨骼冲突） */
     val pose: Map<String, FloatArray>? = null,
     /** 载体绑定命中时的渲染重定向；null = 正常按自身位置渲染 */

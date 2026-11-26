@@ -9,6 +9,7 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
 import org.joml.Matrix4f
 import org.lantern.animation.AnimationHost
+import org.lantern.animation.applyPoseToBones
 import org.lantern.costume.bone.PlayerBoneSnapshot
 import org.lantern.costume.entity.CostumeAnimatable
 import org.lantern.costume.geo.CostumeGeoModel
@@ -129,9 +130,9 @@ class CostumeRenderer(
     fun prepareHostPose(entity: Entity) {
         animatable.currentEntity = entity
         costumeModel.getBakedModel(wrapper.modelLocation)
-        AnimationHost.applyPose(
+        applyPoseToBones(
             costumeModel.animationProcessor,
-            AnimationHost.drivePose(entity, wrapper.animationLocation, wrapper.animationStates),
+            AnimationHost.drivePose(entity, wrapper),
             costumeModel.initialPose
         )
     }
@@ -144,7 +145,7 @@ class CostumeRenderer(
         partialTick: Float
     ) {
         animatable.currentEntity = entity
-        animatable.currentAnimationStates = wrapper.animationStates
+        animatable.currentAnimationStates = wrapper.partClips
         if (wrapper.hostDriven) prepareHostPose(entity)
         render(poseStack, animatable, bufferSource, null, null, packedLight, partialTick)
     }

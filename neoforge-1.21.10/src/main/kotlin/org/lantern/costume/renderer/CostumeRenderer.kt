@@ -68,7 +68,7 @@ class CostumeRenderer(
             // （画骨），回调点处于渲染串行段，写骨安全；hostDriven 下 GeckoLib 动画
             // 管线已被 CostumeGeoModel 置空，本写入是骨骼唯一写入方
             val entity = relatedObject.entity ?: return
-            val pose = AnimationHost.drivePose(entity, wrapper.animationLocation, wrapper.animationStates)
+            val pose = AnimationHost.drivePose(entity, wrapper)
             renderState.addGeckolibData(CostumeRenderData.HOST_POSE, pose)
             renderState.addGeckolibData(CostumeRenderData.HOST_CONTEXT, relatedObject)
             applyPoseToBones(geoModel.animationProcessor, pose, geoModel.initialPose)

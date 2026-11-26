@@ -3,7 +3,7 @@ package org.lantern.costume.entity
 import net.minecraft.world.entity.Entity
 import org.lantern.model.enums.EntityAnimationState
 import org.lantern.model.util.EntityStateUtil
-import org.lantern.core.anim.statemap.AnimationStateMapping
+import org.lantern.anim.PartClips
 import software.bernie.geckolib.core.animatable.GeoAnimatable
 import software.bernie.geckolib.core.animatable.instance.AnimatableInstanceCache
 import software.bernie.geckolib.core.animation.AnimatableManager
@@ -30,7 +30,7 @@ class CostumeAnimatable(private val hostDriven: Boolean = false) : GeoAnimatable
         playCache.getOrPut(name) { RawAnimation.begin().thenPlay(name) }
 
     var currentEntity: Entity? = null
-    var currentAnimationStates: AnimationStateMapping? = null
+    var currentAnimationStates: PartClips? = null
 
     override fun registerControllers(controllers: AnimatableManager.ControllerRegistrar) {
         if (hostDriven) return

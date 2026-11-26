@@ -9,7 +9,6 @@ import net.neoforged.neoforge.network.handling.IPayloadContext
 import org.lantern.core.protocol.LanternProtocol
 import org.lantern.core.protocol.MainPayloadDecoder
 import org.lantern.internal.network.NetworkParser
-import java.util.UUID
 import java.util.function.Consumer
 
 object NeoForgePacketNetwork {
@@ -43,11 +42,6 @@ object NeoForgePacketNetwork {
 
     fun sendKeyboardPacket(key: String, press: Boolean, inGui: Boolean) {
         sendMain(LanternProtocol.encodeKeyboardC2S(key, press, inGui))
-    }
-
-    /** C2S 动画生命周期事件上报（type 3），由 NetworkParser.animationEventSender 调用 */
-    fun sendAnimationEvent(uuid: UUID, animation: String, event: String) {
-        sendMain(LanternProtocol.encodeAnimationEventC2S(uuid.toString(), animation, event))
     }
 
     /** C2S 界面脚本消息（type 4，整帧已编码），由 NetworkParser.uiScriptSender 调用 */

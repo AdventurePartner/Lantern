@@ -53,8 +53,9 @@ sourceSets {
         )
         java.exclude(
             "org/lantern/LanternFabric.kt",
-            "org/lantern/action/**",
-            "org/lantern/animation/**",
+            "org/lantern/action/MoveDirection.kt",
+            "org/lantern/animation/ActorSnapshots.kt",
+            "org/lantern/animation/PoseToBones.kt",
             "org/lantern/camera/**",
             "org/lantern/feature/**",
             "org/lantern/internal/atlas/**",

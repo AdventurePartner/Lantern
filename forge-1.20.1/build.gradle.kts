@@ -96,7 +96,6 @@ sourceSets {
             "org/lantern/model/geo/GenericGeoModel.kt",
             "org/lantern/model/geo/IsolatedBones.kt",
             "org/lantern/costume/geo/CostumeGeoModel.kt",
-            "org/lantern/animation/GeckoLibMolang.kt",
             "org/lantern/model/renderer/GenericGeoRenderer.kt",
             "org/lantern/model/block/LanternBlockRenderer.kt",
             "org/lantern/costume/renderer/CostumeRenderer.kt",
@@ -125,9 +124,7 @@ dependencies {
     modImplementation(geckolibDependency)
     shade(geckolibDependency)
     shade("com.eliotlash.mclib:mclib:20")
-    // 发布 jar 里 mclib 随 GeckoLib 一起 shade；dev 运行时 GeckoLib 是独立 mod，mclib 得单独上类路径。
-    // GeckoLibMolang 直接用到 MolangParser / LazyVariable，编译期也要看到它们的 mclib 父类
-    compileOnly("com.eliotlash.mclib:mclib:20")
+    // 发布 jar 里 mclib 随 GeckoLib 一起 shade；dev 运行时 GeckoLib 是独立 mod，mclib 得单独上类路径
     forgeRuntimeLibrary("com.eliotlash.mclib:mclib:20")
     implementation("net.lingala.zip4j:zip4j:2.11.5")
     forgeRuntimeLibrary(kotlin("stdlib"))

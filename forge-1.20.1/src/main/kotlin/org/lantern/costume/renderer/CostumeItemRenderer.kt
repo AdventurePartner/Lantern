@@ -59,7 +59,7 @@ class CostumeItemRenderer(
         partialTick: Float
     ) {
         animatable.currentEntity = null
-        animatable.currentAnimationStates = wrapper.animationStates
+        animatable.currentAnimationStates = wrapper.partClips
         render(poseStack, animatable, bufferSource, null, null, packedLight)
     }
 }

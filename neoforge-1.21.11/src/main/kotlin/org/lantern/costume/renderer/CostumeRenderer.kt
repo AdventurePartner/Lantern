@@ -61,7 +61,7 @@ class CostumeRenderer(
             // P1 玩家宿主化：AnimationHost 驱动（与替换实体同一播放器内核），姿势随渲染状态
             // 带到 adjustModelBonesForRender 再挂上骨骼；hostDriven 下 GeckoLib 控制器不参与
             val entity = context.entity ?: return
-            val pose = AnimationHost.drivePose(entity, wrapper.animationLocation, wrapper.animationStates)
+            val pose = AnimationHost.drivePose(entity, wrapper)
             if (pose != null) renderState.addGeckolibData(CostumeRenderData.HOST_POSE, pose)
             renderState.addGeckolibData(CostumeRenderData.HOST_CONTEXT, context)
             return

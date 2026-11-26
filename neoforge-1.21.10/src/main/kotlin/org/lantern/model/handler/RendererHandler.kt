@@ -8,8 +8,6 @@ import org.lantern.Lantern
 import org.lantern.animation.AnimationRepository
 import org.lantern.internal.asset.LanternAssets
 import org.lantern.internal.handler.TextureHandler
-import org.lantern.core.anim.control.AnimationControlStore
-import org.lantern.core.anim.statemap.AnimationStateMapping
 import org.lantern.model.wrapper.CustomModelWrapper
 import org.lantern.model.renderer.GenericGeoRenderer
 import org.lantern.platform.IdentifierBridge
@@ -29,8 +27,6 @@ object RendererHandler {
     fun reload() {
         wrappers.clear()
         renderers.clear()
-        AnimationControlStore.reset()
-        AnimationControlHandler.resetDiagnostics()
         AnimationRepository.reset()
         org.lantern.animation.AnimationHost.reset()
         version++
@@ -56,30 +52,18 @@ object RendererHandler {
             textureUrl = null
         }
 
-        val animationLocation: ResourceLocation
-        val animationStates: AnimationStateMapping
-        if (obj.has("animations") && obj.get("animations").isJsonObject) {
-            val animations = obj.getAsJsonObject("animations")
-            animationLocation = IdentifierBridge.of(Lantern.MOD_ID, animations.get("file").asString)
-            animationStates = AnimationStateMapping.fromStatesJson(animations.getAsJsonObject("states"))
-        } else if (obj.has("animation")) {
-            animationLocation = IdentifierBridge.of(Lantern.MOD_ID, obj.get("animation").asString)
-            animationStates = AnimationStateMapping.default()
-        } else {
-            Lantern.logger.warn("No animation configuration found for model: {}", name)
-            return
-        }
+        // 动画绑定在服务端打包成图，这里只带图 id；没配动画的模型为 null（静止模型）
+        val graph = obj.get("graph")?.asString?.takeIf { it.isNotEmpty() }
 
         val wrapper = CustomModelWrapper(
             modelLocation = IdentifierBridge.of(Lantern.MOD_ID, obj.get("geo").asString),
             textureLocation = texture,
-            animationLocation = animationLocation,
+            graph = graph,
             scale = obj.get("scale")?.asFloat ?: 1.0f,
             height = obj.get("height")?.asDouble ?: 1.0,
             width = obj.get("width")?.asDouble ?: 1.0,
             hiddenName = obj.get("hidden")?.asBoolean ?: false,
             nameTagOffsetY = obj.get("offset-y")?.asFloat ?: 0.0f,
-            animationStates = animationStates,
             textureUrl = textureUrl
         )
         val normalizedName = normalizeName(name)

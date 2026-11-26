@@ -11,11 +11,9 @@ import org.lantern.internal.handler.CycleHandler
 import org.lantern.internal.asset.LanternAssets
 import org.lantern.internal.asset.RenderProbe
 import org.lantern.model.renderer.GenericGeoRenderer
-import org.lantern.core.anim.statemap.AnimationStateMapping
 import org.lantern.model.wrapper.CustomModelWrapper
 import org.lantern.animation.AnimationHost
 import org.lantern.animation.AnimationRepository
-import org.lantern.core.anim.control.AnimationControlStore
 import java.util.UUID
 
 object RendererHandler {
@@ -31,8 +29,6 @@ object RendererHandler {
     fun reload() {
         customModelWrappers.clear()
         renderers.clear()
-        AnimationControlStore.reset()
-        AnimationControlHandler.resetDiagnostics()
         AnimationRepository.reset()
         AnimationHost.reset()
         version++
@@ -56,43 +52,19 @@ object RendererHandler {
             textureUrl = null
         }
 
-        // 解析动画配置（支持新旧格式）
-        val animationLocation: ResourceLocation
-        val animationStates: AnimationStateMapping
-
-        if (obj.has("animations") && obj.get("animations").isJsonObject) {
-            // 新格式：animations 对象包含 file 和 states
-            val animationsObj = obj.getAsJsonObject("animations")
-            val animationPath = animationsObj.get("file").asString
-            animationLocation = IdentifierBridge.of(Lantern.MOD_ID, animationPath)
-
-            // 解析状态映射（表驱动，string=纯动画名 / object=完整播放语义）
-            animationStates = AnimationStateMapping.fromStatesJson(
-                animationsObj.getAsJsonObject("states")
-            )
-        } else if (obj.has("animation")) {
-            // 旧格式：单一 animation 字段
-            val animationPath = obj.get("animation").asString
-            animationLocation = IdentifierBridge.of(Lantern.MOD_ID, animationPath)
-
-            // 使用默认动画状态映射
-            animationStates = AnimationStateMapping.default("idle")
-        } else {
-            Lantern.logger.warn("No animation configuration found for model: $name")
-            return
-        }
+        // 动画绑定在服务端打包成图，这里只带图 id；没配动画的模型为 null（静止模型）
+        val graph = obj.get("graph")?.asString?.takeIf { it.isNotEmpty() }
 
         val wrapper = CustomModelWrapper(
             geo,
             texture,
-            animationLocation,
+            graph,
             // 缺字段给默认值：直接 .asFloat 会抛 NPE，一条模型写漏就让整包 packet 2 解析中断
             obj.get("scale")?.asFloat ?: 1.0f,
             obj.get("height")?.asDouble ?: 1.0,
             obj.get("width")?.asDouble ?: 1.0,
             obj.get("hidden")?.asBoolean ?: false,
             obj.get("offset-y")?.asFloat ?: 0.0f,
-            animationStates,
             textureUrl
         )
         val normalizedName = normalizeName(name)

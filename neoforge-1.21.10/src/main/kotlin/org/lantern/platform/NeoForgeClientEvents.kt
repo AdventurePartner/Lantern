@@ -31,7 +31,6 @@ import org.lantern.internal.placeholder.PlaceholderStore
 import org.lantern.internal.storage.HudLayer
 import org.lantern.internal.storage.UiScreenStorage
 import org.lantern.model.handler.RendererHandler
-import org.lantern.core.anim.control.AnimationControlStore
 import org.lantern.uix.canvas.impl.GuiCanvas
 import org.lantern.uix.event.EventDispatcher
 import org.lantern.uix.hud.VanillaHudElement
@@ -46,8 +45,6 @@ import java.util.function.Consumer
 
 object NeoForgeClientEvents {
     private val pressedKeys = mutableSetOf<String>()
-    /** 玩家主动动作的按下集（按动作 id 跟踪，与 keys.yml 通道分开） */
-    private val actionPressedKeys = mutableSetOf<String>()
     private val parsedKeys = mutableMapOf<String, ParsedKey>()
     private var wasMouseDown = false
 
@@ -261,14 +258,23 @@ object NeoForgeClientEvents {
      *
      * 取消事件只跳过攻击/使用的结算，Minecraft.startAttack 之后仍按 shouldSwingHand()
      * 决定要不要 swing()——挥手照发的话，swinging 上升沿一到，连招照样起。
-     * 所以取消的同时必须把挥手也关掉，锁才是真的锁
+     * 所以取消的同时必须把挥手也关掉，锁才是真的锁。
+     *
+     * 左键点到实体、而压制原版攻击的连招要接管这一下时，反过来：取消结算、挥手照发（连招靠挥手上升沿起）。
+     * 原版攻击包比连招起播上报早一帧到服务端，不在这里拦，每轮第一下会漏出原版伤害
      */
     private fun onInteractionKey(event: InputEvent.InteractionKeyMappingTriggered) {
         val locks = org.lantern.core.input.InputLockStore.activeLocks()
-        if (locks.isEmpty()) return
         if (event.isAttack && "attack" in locks) {
             event.isCanceled = true
             event.setSwingHand(false)
+            return
+        }
+        if (event.isAttack && Minecraft.getInstance().hitResult?.type == net.minecraft.world.phys.HitResult.Type.ENTITY &&
+            AnimationHost.ownerTakesMeleeClick()
+        ) {
+            event.isCanceled = true
+            event.setSwingHand(true)
             return
         }
         if (event.isUseItem && "use" in locks) {
@@ -280,10 +286,8 @@ object NeoForgeClientEvents {
     private fun onClientTick(event: ClientTickEvent.Post) {
         val client = Minecraft.getInstance()
         TextureHandler.tick()
-        // 播控重试：实体或自定义名还没同步的指令按 tick 重试几次再放弃
-        org.lantern.model.handler.AnimationControlHandler.tick()
-        // 第一人称不渲染自己，播放器就不会被渲染回调驱动——时间轴、到期、槽位释放全部冻结。
-        // 这里按 tick 补一次驱动，让本地玩家的状态机在看不见自己时照常走
+        // 第一人称不渲染自己，动画图就不会被渲染回调驱动——时间轴、动作收尾、播完上报全部冻结。
+        // 这里按 tick 补一次驱动，让本地玩家的动画图在看不见自己时照常走
         AnimationHost.tickLocalPlayer()
         // 翻滚等动作的位移逐 tick 驱动，与动画同步收尾；服务端开 GUI 时也不能停在半路
         org.lantern.action.PlayerActionStore.tickDash()
@@ -294,7 +298,8 @@ object NeoForgeClientEvents {
             return
         }
         handleKeyboardInput(client)
-        handlePlayerActions(client)
+        // 动作键轮询（界面打开时它自己跳过并清空按下集）
+        org.lantern.action.PlayerActionInput.poll(client, client.getWindow().handle())
         handleMouseInput(client)
     }
 
@@ -302,7 +307,7 @@ object NeoForgeClientEvents {
         NeoForgePacketNetwork.clear()
         org.lantern.internal.handler.SessionCleanup.onDisconnect()
         pressedKeys.clear()
-        actionPressedKeys.clear()
+        org.lantern.action.PlayerActionInput.clear()
         parsedKeys.clear()
         wasMouseDown = false
     }
@@ -367,34 +372,6 @@ object NeoForgeClientEvents {
         wasMouseDown = leftDown
         UiScreenStorage.hudRoots(HudLayer.TOP).forEach { root ->
             EventDispatcher.updateHover(root, mouseX, mouseY)
-        }
-    }
-
-    /**
-     * 玩家主动动作的按键轮询（翻滚等）：按下边沿本地触发，不发包、不等服务端。
-     * 与 keys.yml 的通道分开跟踪按下集，两者绑同一个键时互不干扰
-     */
-    private fun handlePlayerActions(client: Minecraft) {
-        val definitions = org.lantern.core.action.PlayerActionDefs.definitions()
-        if (definitions.isEmpty()) return
-        if (client.player == null) return
-        val window = client.getWindow().handle()
-        // 界面打开时不触发：此时按键属于 UI 输入
-        if (client.screen != null) {
-            actionPressedKeys.clear()
-            return
-        }
-        definitions.forEach { def ->
-            val key = parsedKeys.getOrPut(def.keySpec) { parseKeySpec(def.keySpec) }
-            val isDown = isDown(window, key)
-            val wasDown = def.id in actionPressedKeys
-            if (isDown == wasDown) return@forEach
-            if (isDown) {
-                actionPressedKeys.add(def.id)
-                org.lantern.action.PlayerActionStore.trigger(def)
-            } else {
-                actionPressedKeys.remove(def.id)
-            }
         }
     }
 

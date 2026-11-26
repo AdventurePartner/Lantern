@@ -22,7 +22,6 @@ import org.lantern.model.GeckoResourceIds;
 import org.lantern.model.renderstate.BindTransform;
 import org.lantern.model.entity.GenericReplacedEntity;
 import org.lantern.model.geo.GenericGeoModel;
-import org.lantern.core.anim.control.AnimationControlStore;
 import org.lantern.model.renderstate.LanternDataTickets;
 import org.lantern.model.renderstate.ReplacedRenderData;
 import org.lantern.model.wrapper.CustomModelWrapper;
@@ -72,7 +71,7 @@ public final class GenericGeoRenderer<R extends EntityRenderState & GeoRenderSta
 
     @Override
     protected float getDeathMaxRotation(software.bernie.geckolib.renderer.base.GeoRenderState renderState) {
-        if (wrapper.getAnimationStates().getDeath() != null) {
+        if (wrapper.getHasDeathClip()) {
             return 0.0F;
         }
         return super.getDeathMaxRotation(renderState);
@@ -84,7 +83,7 @@ public final class GenericGeoRenderer<R extends EntityRenderState & GeoRenderSta
      */
     @Override
     public int getPackedOverlay(GenericReplacedEntity animatable, Entity entity, float u, float partialTick) {
-        if (wrapper.getAnimationStates().getDeath() != null &&
+        if (wrapper.getHasDeathClip() &&
             entity instanceof LivingEntity livingEntity &&
             livingEntity.isDeadOrDying()
         ) {
@@ -112,9 +111,7 @@ public final class GenericGeoRenderer<R extends EntityRenderState & GeoRenderSta
             LanternDataTickets.REPLACED_ENTITY,
             new ReplacedRenderData(
                 rendererKey,
-                wrapper.getAnimationStates(),
                 entity.getUUID(),
-                AnimationControlStore.INSTANCE.get(entity.getUUID()),
                 poseMap,
                 resolveBindTransform(entity, partialTick)
             )

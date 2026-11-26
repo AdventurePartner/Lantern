@@ -119,13 +119,8 @@ object CostumeHandler {
     fun assignCostume(playerUUID: UUID, costumeId: String) {
         val wrapper = definitions[costumeId] ?: return
         val slots = playerCostumes.computeIfAbsent(playerUUID) { ConcurrentHashMap() }
-        val previous = slots.put(wrapper.slot, costumeId)
-        // 换整替外观 = 换动画库。播控指令是相对某一套库下发的，库换掉之后那条
-        // 指令引用的剪辑在新库里查不到，留着只会在换回去时凭空续播半段。
-        // 整替槽位真的变了才清，同 id 重复下发（登录全量同步）不受影响
-        if (wrapper.slot == CostumeSlot.FULL_BODY && previous != null && previous != costumeId) {
-            org.lantern.core.anim.control.AnimationControlStore.stop(playerUUID, null)
-        }
+        slots[wrapper.slot] = costumeId
+        // 换整替外观 = 换动画图：AnimationHost 下一帧发现图变了会重建实例，进行中的动作随之作废
     }
 
     fun removeCostume(playerUUID: UUID, slot: CostumeSlot? = null) {
@@ -167,7 +162,7 @@ object CostumeHandler {
             // 普通装饰外观维持按 costumeId 共享（快照路径的历史行为）
             val rendererKey = if (wrapper.hostDriven) "${context.playerId}:$costumeId" else costumeId
             val entry = renderers.computeIfAbsent(rendererKey) {
-                val animatable = CostumeAnimatable(wrapper.animationStates, wrapper.hostDriven)
+                val animatable = CostumeAnimatable(wrapper::partClips, wrapper.hostDriven)
                 val renderer = CostumeRenderer(wrapper, animatable)
                 if (wrapper.hostDriven) renderer.bindPlayer(context.playerId)
                 RendererEntry(animatable, renderer)

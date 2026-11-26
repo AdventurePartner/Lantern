@@ -51,7 +51,7 @@ class LanternForge {
         modBus.addListener(Consumer<RegisterGuiOverlaysEvent> { event -> registerGuiOverlays(event) })
 
         ForgePacketNetwork.registerPackets()
-        org.lantern.feature.FeatureHooks.register(ForgePacketNetwork::sendAnimationEvent, ForgePacketNetwork::sendUiScriptFrame)
+        org.lantern.feature.FeatureHooks.register(ForgePacketNetwork::sendUiScriptFrame)
         MinecraftForge.EVENT_BUS.register(ForgeClientListener)
         MinecraftForge.EVENT_BUS.register(org.lantern.platform.WorldImageForgeEvents)
 

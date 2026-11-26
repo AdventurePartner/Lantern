@@ -14,6 +14,7 @@ import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.LivingEntity
 import org.lantern.Lantern
 import org.lantern.animation.AnimationHost
+import org.lantern.animation.applyPoseToBones
 import org.lantern.core.bind.BindStore
 import org.lantern.internal.handler.CycleHandler
 import org.lantern.internal.handler.TextureHandler
@@ -89,7 +90,7 @@ class GenericGeoRenderer<T : Entity>(
 
         // 克隆骨骼树要先建好才能写姿势；GeckoLib 的 handleAnimations 已置空，不会再改骨骼
         genericModel.getBakedModel(wrapper.modelLocation)
-        AnimationHost.applyPose(
+        applyPoseToBones(
             genericModel.animationProcessor,
             AnimationHost.drivePose(entity, wrapper),
             genericModel.initialPose
@@ -189,12 +190,12 @@ class GenericGeoRenderer<T : Entity>(
 
     /** 配置了死亡动画就由动画表现倒下，不再叠原版的侧翻 */
     override fun getDeathMaxRotation(animatable: GenericReplacedEntity<T>): Float =
-        if (wrapper.animationStates.death != null) 0f else super.getDeathMaxRotation(animatable)
+        if (wrapper.hasDeathClip) 0f else super.getDeathMaxRotation(animatable)
 
     /** 死亡动画持有末帧期间不打死亡红闪；存活期的受击红闪保留 */
     override fun getPackedOverlay(animatable: GenericReplacedEntity<T>, u: Float, partialTick: Float): Int {
         val entity = currentEntity
-        if (wrapper.animationStates.death != null && entity is LivingEntity && entity.isDeadOrDying) {
+        if (wrapper.hasDeathClip && entity is LivingEntity && entity.isDeadOrDying) {
             return OverlayTexture.NO_OVERLAY
         }
         return super.getPackedOverlay(animatable, u, partialTick)

@@ -63,21 +63,7 @@ public final class NeoForgePacketNetwork {
     }
 
     /**
-     * C2S 动画生命周期事件上报（type 3），由共享 NetworkParser.animationEventSender 调用。
-     */
-    public static boolean sendAnimationEvent(java.util.UUID uuid, String animation, String event) {
-        ClientPacketListener listener = Minecraft.getInstance().getConnection();
-        if (listener == null || !listener.hasChannel(LanternMainPayload.TYPE)) {
-            return false;
-        }
-
-        byte[] data = LanternProtocol.INSTANCE.encodeAnimationEventC2S(uuid.toString(), animation, event);
-        ClientPacketDistributor.sendToServer(new LanternMainPayload(data));
-        return true;
-    }
-
-    /**
-     * C2S 界面脚本消息（type 4，整帧已编码），由共享 NetworkParser.uiScriptSender 调用。
+     * C2S 已编码整帧（type 4 界面脚本、type 5/6/7 动作），由共享 NetworkParser.uiScriptSender / frameSender 调用。
      */
     public static boolean sendUiScriptFrame(byte[] frame) {
         ClientPacketListener listener = Minecraft.getInstance().getConnection();

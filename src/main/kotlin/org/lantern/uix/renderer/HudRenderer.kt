@@ -38,6 +38,7 @@ object HudRenderer {
             return
         }
         if (screen != null) return
+        org.lantern.anim.AnimDebugOverlay.render(graphics)
         val roots = UiScreenStorage.hudRoots(HudLayer.TOP)
         if (roots.isEmpty()) {
             RenderProbe.hit("hud.top_empty")
