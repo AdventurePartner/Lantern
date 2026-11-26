@@ -46,19 +46,6 @@ object Configurations {
                 CacheHandler.itemIcons[i.toInt()] = ItemIconCache(section)
             }
         }
-        LanternPlugin.instance.saveResource("playerActions.yml", "playerActions.yml", false) {
-            CacheHandler.playerActions.clear()
-            val data = YamlConfiguration.loadConfiguration(it)
-            data.getKeys(false).forEach { key ->
-                val section = data.getConfigurationSection(key) ?: return@forEach
-                val action = org.lantern.cache.PlayerActionCache(section)
-                if (action.valid) {
-                    CacheHandler.playerActions[key] = action
-                } else {
-                    plugin.logger.warning("[Lantern] Skipped invalid player action: $key")
-                }
-            }
-        }
         LanternPlugin.instance.saveResource("costumes.yml", "costumes.yml", false) {
             CacheHandler.costumes.clear()
             val data = YamlConfiguration.loadConfiguration(it)
@@ -85,5 +72,7 @@ object Configurations {
         }
         UiConfigurations.load()
         WardrobeConfig.load()
+        // 动画定义要读外观与模型的 animation 绑定，必须在它们之后
+        org.lantern.animation.AnimationRegistry.load(plugin)
     }
 }

@@ -25,10 +25,10 @@ object CostumeAssignmentHandler {
     fun assign(playerUUID: UUID, slot: String, costumeId: String) {
         val previous = assignments.computeIfAbsent(playerUUID) { ConcurrentHashMap() }.put(slot, costumeId)
         markDirty()
-        // 换整替外观 = 客户端换动画库并静默停掉播控（不上报 finish）。服务端这边的登记
-        // 也得一起作废，否则 isAnimating 永远为真，该玩家的换组从此永久推迟
+        // 换整替外观 = 换了动画图，客户端重建实例、进行中的动作不会再回报播完；
+        // 服务端时间线跟着作废，否则无敌/压制窗口会挂到超时
         if (slot == "full_body" && previous != null && previous != costumeId) {
-            org.lantern.animation.AnimationOrchestrator.forget(playerUUID)
+            org.lantern.animation.ActionAuthority.clearRuns(playerUUID)
         }
     }
 

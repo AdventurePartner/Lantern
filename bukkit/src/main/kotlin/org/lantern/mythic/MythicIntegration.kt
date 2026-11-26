@@ -26,15 +26,14 @@ object MythicIntegration {
     }
 
     fun register(plugin: LanternPlugin) {
-        CustomComponentRegistry(plugin, listOf("org.lantern.mythic"))
-            .registerCustomComponent(MythicComponentType.MECHANIC, "lanternanim")
-            .registerCustomComponent(MythicComponentType.MECHANIC, "lanternvar")
-            .registerCustomComponent(MythicComponentType.MECHANIC, "lanterncam")
-            .registerCustomComponent(MythicComponentType.MECHANIC, "lanternlock")
-            .registerCustomComponent(MythicComponentType.MECHANIC, "lanternbind")
+        val names = listOf(
+            "lanternaction", "lanternanim", "lanternparam", "lanterntrigger", "lanterncam", "lanternlock", "lanternbind"
+        )
+        val registry = CustomComponentRegistry(plugin, listOf("org.lantern.mythic"))
+        names.forEach { registry.registerCustomComponent(MythicComponentType.MECHANIC, it) }
 
         // registerCustomComponent 内部失败只打 WARN 不抛异常，必须回查确认机制真正挂载
-        for (name in listOf("lanternanim", "lanternvar", "lanterncam", "lanternlock", "lanternbind")) {
+        for (name in names) {
             val mechanic = MythicBukkit.inst().skillManager
                 .getMechanic(name)
                 ?: MythicBukkit.inst().skillManager.getMechanic(name.uppercase())
@@ -46,8 +45,8 @@ object MythicIntegration {
             }
         }
         plugin.logger.info(
-            "MythicMobs integration enabled (mechanics: lanternanim / lanim, lanternvar / lvar, " +
-                "lanterncam, lanternlock / llock, lanternbind / lbind)"
+            "MythicMobs integration enabled (mechanics: lanternaction / laction, lanternanim / lanim, " +
+                "lanternparam / lparam, lanterntrigger / ltrigger, lanterncam, lanternlock / llock, lanternbind / lbind)"
         )
     }
 }

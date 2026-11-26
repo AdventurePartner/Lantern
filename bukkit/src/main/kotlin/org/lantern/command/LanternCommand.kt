@@ -34,7 +34,6 @@ class LanternCommand : CommandExecutor, TabCompleter {
         "uisend" to "lantern.uisend",
         "give" to "lantern.give",
         "anim" to "lantern.anim",
-        "var" to "lantern.anim",
         "skill" to "lantern.skill",
         "cam" to "lantern.camera",
         "campath" to "lantern.camera",
@@ -68,16 +67,16 @@ class LanternCommand : CommandExecutor, TabCompleter {
         when (sub) {
             "reload" -> {
                 Configurations.load()
-                // 重载会让客户端全清播控（entityModels 包触发 RendererHandler.reload），
-                // 服务端登记表跟着清，否则在播的实体全部卡在"演出中"
-                org.lantern.animation.AnimationOrchestrator.reset()
-                org.lantern.animation.AnimationOrchestrator.load(org.lantern.LanternPlugin.instance)
-                org.lantern.animation.AnimationGroupService.load(org.lantern.LanternPlugin.instance)
-                org.lantern.animation.AnimationGroupService.start(org.lantern.LanternPlugin.instance)
+                // 定义换了，客户端会按新定义重建动画实例；服务端进行中的动作时间线跟着作废
+                org.lantern.animation.ActionAuthority.reset()
                 NetworkHandler.invalidateCache()
                 PlaceholderService.load(UiConfigurations.getPlaceholderConfigs())
                 Bukkit.getOnlinePlayers().forEach { NetworkHandler.sendPackets(it) }
                 sender.sendMessage("${ChatColor.DARK_GREEN}配置已重载。")
+                val report = org.lantern.animation.AnimationRegistry.report
+                if (report.isNotEmpty()) {
+                    sender.sendMessage("${ChatColor.YELLOW}动画定义有 ${report.size} 个问题，/lantern anim validate 查看。")
+                }
             }
             "open" -> {
                 val screenId = args.getOrNull(1) ?: run {
@@ -102,7 +101,6 @@ class LanternCommand : CommandExecutor, TabCompleter {
             "give" -> handleGive(sender, args)
             "anim" -> handleAnim(sender, args)
             "skill" -> handleSkill(sender, args)
-            "var" -> handleVar(sender, args)
             "cam" -> handleCam(sender, args)
             "campath" -> handleCampath(sender, args)
             "costume" -> handleCostume(sender, args)
@@ -143,8 +141,7 @@ class LanternCommand : CommandExecutor, TabCompleter {
                     .filter { it.startsWith(args[1] ?: "", ignoreCase = true) }
                 "give" -> CacheHandler.blockModels.keys
                     .filter { it.startsWith(args[1] ?: "", ignoreCase = true) }
-                "anim" -> listOf("play", "stop", "pause", "resume", "seek")
-                    .filter { it.startsWith(args[1] ?: "", ignoreCase = true) }
+                "anim" -> ANIM_SUBS.filter { it.startsWith(args[1] ?: "", ignoreCase = true) }
                 "cam" -> listOf("info", "toggle", "reset", "set", "lock", "lockentity", "unlock", "shake", "fov", "offset", "path", "watch", "clear")
                     .filter { it.startsWith(args[1] ?: "", ignoreCase = true) }
                 "campath" -> listOf("start", "add", "undo", "clear", "list", "preview", "play", "save", "stop")
@@ -165,8 +162,7 @@ class LanternCommand : CommandExecutor, TabCompleter {
             4 -> when {
                 args[0].equals("costume", ignoreCase = true) ->
                     validSlots.filter { it.startsWith(args[3] ?: "", ignoreCase = true) }
-                args[0].equals("anim", ignoreCase = true) && args[1]?.lowercase() == "play" ->
-                    listOf("0", "5", "10").filter { it.startsWith(args[3] ?: "", ignoreCase = true) }
+                args[0].equals("anim", ignoreCase = true) -> animArgCompletions(args[1]?.lowercase(), args[3] ?: "")
                 args[0].equals("cam", ignoreCase = true) && args[1]?.lowercase() == "set" ->
                     Bukkit.getOnlinePlayers().map { it.name }
                         .filter { it.startsWith(args[3] ?: "", ignoreCase = true) }
@@ -181,6 +177,11 @@ class LanternCommand : CommandExecutor, TabCompleter {
                     .filter { it.startsWith(args[2] ?: "", ignoreCase = true) }
                 "lock" -> org.lantern.input.InputLockManager.ACTIONS
                     .filter { it.startsWith(args[2] ?: "", ignoreCase = true) }
+                "anim" -> when (args[1]?.lowercase()) {
+                    "validate" -> emptyList()
+                    "debug" -> listOf("on", "off")
+                    else -> (listOf("self", "near") + Bukkit.getOnlinePlayers().map { it.name })
+                }.filter { it.startsWith(args[2] ?: "", ignoreCase = true) }
                 "image" -> if (args[1]?.equals("spawn", ignoreCase = true) == true) {
                     CacheHandler.worldImages.images.keys
                         .filter { it.startsWith(args[2] ?: "", ignoreCase = true) }
@@ -210,7 +211,7 @@ class LanternCommand : CommandExecutor, TabCompleter {
                         .filter { it.value.slot.equals(args[3] ?: "", ignoreCase = true) }
                         .map { it.key }
                         .filter { it.startsWith(args[4] ?: "", ignoreCase = true) }
-                args[0].equals("anim", ignoreCase = true) && args[1]?.lowercase() == "play" ->
+                args[0].equals("anim", ignoreCase = true) && args[1]?.lowercase() == "clip" ->
                     listOf("loop", "once").filter { it.startsWith(args[4] ?: "", ignoreCase = true) }
                 else -> emptyList()
             }
@@ -305,71 +306,136 @@ class LanternCommand : CommandExecutor, TabCompleter {
         helpLine(sender, "lantern costume unequip", "<玩家> [槽位]", "卸下装扮（不带槽位 = 全部）")
     }
 
+    private val ANIM_SUBS = listOf("action", "clip", "stop", "pause", "resume", "seek", "param", "trigger", "info", "validate", "debug")
+
+    private fun animArgCompletions(sub: String?, prefix: String): List<String> {
+        val defs = org.lantern.animation.AnimationRegistry.bundle.defs
+        val pool = when (sub) {
+            "action", "stop" -> defs.actions.keys.toList()
+            "param" -> defs.params.keys + defs.graphs.values.flatMap { g -> g.params.values.filter { !it.derived }.map { it.name } }
+            else -> emptyList()
+        }
+        return pool.distinct().filter { it.startsWith(prefix, ignoreCase = true) }
+    }
+
+    /**
+     * /lantern anim <子命令> <目标> ...。目标：self（自己）、near（8 格内最近的命名生物）、或玩家名
+     */
     private fun handleAnim(sender: CommandSender, args: Array<out String?>) {
         val sub = args.getOrNull(1)?.lowercase()
-        val animation = args.getOrNull(2)
-        if (sub !in setOf("play", "stop", "pause", "resume", "seek") || animation == null) {
+        val authority = org.lantern.animation.ActionAuthority
+        when (sub) {
+            "validate" -> {
+                val report = org.lantern.animation.AnimationRegistry.report
+                if (report.isEmpty()) {
+                    sender.sendMessage("${ChatColor.GREEN}动画定义没有问题。")
+                } else {
+                    sender.sendMessage("${ChatColor.GOLD}动画定义共 ${report.size} 个问题：")
+                    report.forEach { line ->
+                        sender.sendMessage((if (line.startsWith("错误")) ChatColor.RED else ChatColor.YELLOW).toString() + line)
+                    }
+                }
+                return
+            }
+            "debug" -> {
+                val enabled = when (args.getOrNull(2)?.lowercase()) {
+                    "off" -> false
+                    else -> true
+                }
+                val viewer = args.getOrNull(3)?.let { Bukkit.getPlayer(it) } ?: (sender as? Player) ?: run {
+                    sender.sendMessage("${ChatColor.RED}控制台要指定玩家：/lantern anim debug on <玩家>")
+                    return
+                }
+                NetworkHandler.sendAnimDebug(viewer, enabled)
+                sender.sendMessage("${ChatColor.GREEN}已${if (enabled) "打开" else "关闭"} ${viewer.name} 的动画调试叠层（看准星对准的实体）。")
+                return
+            }
+        }
+        if (sub == null || sub !in ANIM_SUBS) {
             animUsage(sender)
             return
         }
-        val player = playerSender(sender) ?: return
-        val target = findAnimTarget(player) ?: run {
-            noNamedTarget(sender)
-            return
-        }
-        val displayName = target.customName?.let { " (${ChatColor.stripColor(it)})" } ?: ""
+        val target = animTarget(sender, args.getOrNull(2)) ?: return
+        val name = (target as? Player)?.name ?: "${target.type}${target.customName?.let { " (${ChatColor.stripColor(it)})" } ?: ""}"
         when (sub) {
-            "play" -> {
-                val transition = (args.getOrNull(3)?.toIntOrNull() ?: 5).coerceAtLeast(0)
-                val loop = !args.getOrNull(4).equals("once", ignoreCase = true)
-                val speed = args.getOrNull(5)?.toFloatOrNull()?.takeIf { it > 0.01f } ?: 1.0f
-                NetworkHandler.playAnimation(target, animation, transition, loop, speed)
-                sender.sendMessage("${ChatColor.GREEN}正在 ${target.type}$displayName 上播放 '$animation'（${if (loop) "loop" else "once"} x$speed）。")
-            }
-            "stop" -> {
-                val transition = (args.getOrNull(3)?.toIntOrNull() ?: 0).coerceAtLeast(0)
-                NetworkHandler.stopAnimation(target, animation, transition)
-                sender.sendMessage("${ChatColor.GREEN}已停止 ${target.type}$displayName 上的 '$animation'。")
-            }
-            "pause" -> {
-                NetworkHandler.pauseAnimation(target, animation)
-                sender.sendMessage("${ChatColor.GREEN}已暂停 ${target.type}$displayName 上的 '$animation'。")
-            }
-            "resume" -> {
-                NetworkHandler.resumeAnimation(target, animation)
-                sender.sendMessage("${ChatColor.GREEN}已恢复 ${target.type}$displayName 上的 '$animation'。")
-            }
-            "seek" -> {
-                val seconds = args.getOrNull(3)?.toFloatOrNull()?.takeIf { it >= 0f } ?: run {
-                    sender.sendMessage("${ChatColor.RED}用法: /lantern anim seek <动画名> <秒数>")
+            "action" -> {
+                val id = args.getOrNull(3) ?: return animUsage(sender)
+                if (org.lantern.animation.AnimationRegistry.action(id) == null) {
+                    sender.sendMessage("${ChatColor.RED}动作 '$id' 不存在。")
                     return
                 }
-                NetworkHandler.seekAnimation(target, animation, seconds)
-                sender.sendMessage("${ChatColor.GREEN}已将 ${target.type}$displayName 上的 '$animation' 跳转到 ${seconds}s。")
+                val step = args.getOrNull(4)?.toIntOrNull() ?: 0
+                val instance = authority.play(target, id, step)
+                sender.sendMessage(
+                    if (instance != null) "${ChatColor.GREEN}$name 开始播放动作 '$id'（实例 $instance）。"
+                    else "${ChatColor.RED}$name 现在不能播放 '$id'（段号越界或正在死亡演出）。"
+                )
+            }
+            "clip" -> {
+                val clip = args.getOrNull(3) ?: return animUsage(sender)
+                val library = args.getOrNull(4)?.takeIf { !it.equals("loop", true) && !it.equals("once", true) }
+                val loop = args.any { it.equals("loop", ignoreCase = true) }
+                authority.playClip(target, clip, library, loop = loop)
+                sender.sendMessage("${ChatColor.GREEN}$name 开始播放剪辑 '$clip'（${if (loop) "loop" else "once"}）。")
+            }
+            "stop" -> {
+                val id = args.getOrNull(3)
+                if (id == null) authority.stop(target) else authority.stopAction(target, id)
+                sender.sendMessage("${ChatColor.GREEN}已停止 $name 的${id?.let { " '$it'" } ?: "全部动作"}。")
+            }
+            "pause" -> {
+                authority.pause(target)
+                sender.sendMessage("${ChatColor.GREEN}已暂停 $name 的动作。")
+            }
+            "resume" -> {
+                authority.resume(target)
+                sender.sendMessage("${ChatColor.GREEN}已恢复 $name 的动作。")
+            }
+            "seek" -> {
+                val seconds = args.getOrNull(3)?.toFloatOrNull()?.takeIf { it >= 0f } ?: return animUsage(sender)
+                authority.seek(target, null, seconds)
+                sender.sendMessage("${ChatColor.GREEN}已将 $name 的动作跳到 ${seconds}s。")
+            }
+            "param" -> {
+                val key = args.getOrNull(3) ?: return animUsage(sender)
+                val value = args.getOrNull(4) ?: return animUsage(sender)
+                val error = org.lantern.animation.ParamService.set(target, key, value.takeIf { !it.equals("clear", true) })
+                sender.sendMessage(error?.let { "${ChatColor.RED}$it" } ?: "${ChatColor.GREEN}已设置 $name 的 $key=$value。")
+            }
+            "trigger" -> {
+                val trigger = args.getOrNull(3)?.lowercase() ?: return animUsage(sender)
+                authority.trigger(target, trigger)
+                sender.sendMessage("${ChatColor.GREEN}已向 $name 发送触发器 '$trigger'。")
+            }
+            "info" -> {
+                val graph = org.lantern.animation.AnimationRegistry.graphIdOf(target) ?: "无"
+                sender.sendMessage("${ChatColor.GOLD}$name：图 $graph")
+                authority.runsOf(target.uniqueId).forEach { run ->
+                    sender.sendMessage(
+                        "${ChatColor.GRAY}  ${run.slot}：${run.actionId}#${run.step} ${"%.2f".format(run.elapsed)}s" +
+                            (run.length?.let { " / ${"%.2f".format(it)}s" } ?: "") + if (run.paused) "（暂停）" else ""
+                    )
+                }
+                sender.sendMessage("${ChatColor.GRAY}  无敌 ${authority.isInvulnerable(target.uniqueId)}，压制攻击 ${authority.isAttackSuppressed(target.uniqueId)}")
             }
         }
     }
 
-    /** /lantern var <key> <value|del>：设置/删除 8 格内最近已命名实体的 molang 变量 */
-    private fun handleVar(sender: CommandSender, args: Array<out String?>) {
-        val key = args.getOrNull(1)
-        val value = args.getOrNull(2)
-        if (key == null || value == null) {
-            sender.sendMessage("${ChatColor.RED}用法: /lantern var <键名> <值|del>")
-            sender.sendMessage("${ChatColor.RED}       值支持数字或 molang 表达式（如 math.sin(query.time_stamp/100)）")
-            return
+    /** self / near / 玩家名 */
+    private fun animTarget(sender: CommandSender, spec: String?): org.bukkit.entity.Entity? {
+        when (spec?.lowercase()) {
+            null, "self" -> return playerSender(sender)
+            "near" -> {
+                val player = playerSender(sender) ?: return null
+                return findAnimTarget(player) ?: run {
+                    noNamedTarget(sender)
+                    null
+                }
+            }
         }
-        val player = playerSender(sender) ?: return
-        val target = findAnimTarget(player) ?: run {
-            noNamedTarget(sender)
-            return
-        }
-        if (value.equals("del", ignoreCase = true)) {
-            NetworkHandler.setMolangVariables(target, mapOf(key to ""))
-            sender.sendMessage("${ChatColor.GREEN}已删除附近实体的 molang 变量 '$key'。")
-        } else {
-            NetworkHandler.setMolangVariables(target, mapOf(key to value))
-            sender.sendMessage("${ChatColor.GREEN}已设置附近实体 '$key=$value'。")
+        return Bukkit.getPlayer(spec!!) ?: run {
+            sender.sendMessage("${ChatColor.RED}玩家 '$spec' 不在线；目标可写 self、near 或玩家名。")
+            null
         }
     }
 
@@ -382,7 +448,7 @@ class LanternCommand : CommandExecutor, TabCompleter {
 
     /**
      * 命令执行者必须是游戏内玩家；"附近"定位依赖执行者的位置。
-     * 控制台/命令方块场景应改用 NetworkHandler 的 API（如 playAnimation）直接指定实体。
+     * 控制台/命令方块场景改用玩家名指定目标，或用 ActionAuthority 的 API 直接指定实体。
      */
     private fun playerSender(sender: CommandSender): Player? =
         sender as? Player ?: run {
@@ -397,13 +463,18 @@ class LanternCommand : CommandExecutor, TabCompleter {
     }
 
     private fun animUsage(sender: CommandSender) {
-        helpHeader(sender, "动画控制")
-        helpLine(sender, "lantern anim play", "<动画名> [过渡tick] [loop|once] [速度]", "对 8 格内最近的命名实体播放动画")
-        helpLine(sender, "lantern anim stop", "<动画名> [过渡tick]", "停止指定动画")
-        helpLine(sender, "lantern anim pause", "<动画名>", "暂停播控动画（冻结时间轴）")
-        helpLine(sender, "lantern anim resume", "<动画名>", "恢复暂停的动画")
-        helpLine(sender, "lantern anim seek", "<动画名> <秒数>", "跳转动画时间轴（loop 取模 / once 钳制）")
-        helpLine(sender, "lantern var", "<键名> <值|del>", "设置/删除附近实体的 molang 变量")
+        helpHeader(sender, "动画（目标：self / near / 玩家名）")
+        helpLine(sender, "lantern anim action", "<目标> <动作> [段]", "让目标播一个动作（含伤害帧、窗口）")
+        helpLine(sender, "lantern anim clip", "<目标> <剪辑> [动画库] [loop|once]", "让目标播一段剪辑")
+        helpLine(sender, "lantern anim stop", "<目标> [动作]", "停止动作（不写 = 全部）")
+        helpLine(sender, "lantern anim pause", "<目标>", "暂停目标的动作")
+        helpLine(sender, "lantern anim resume", "<目标>", "恢复")
+        helpLine(sender, "lantern anim seek", "<目标> <秒数>", "跳转动作时间轴")
+        helpLine(sender, "lantern anim param", "<目标> <参数> <值|clear>", "设置服务端动画参数")
+        helpLine(sender, "lantern anim trigger", "<目标> <触发器>", "发送动画触发器")
+        helpLine(sender, "lantern anim info", "<目标>", "查看目标的图与进行中的动作")
+        helpLine(sender, "lantern anim validate", "", "查看动画定义的校验问题")
+        helpLine(sender, "lantern anim debug", "[on|off] [玩家]", "开关客户端动画调试叠层")
     }
 
     /** /lantern cam：越肩相机管理（camera.yml 配置，方向键微调之外的管理入口）。 */
@@ -703,10 +774,14 @@ class LanternCommand : CommandExecutor, TabCompleter {
             HelpEntry("lantern wardrobe", "[玩家]", "打开衣橱")
         ),
         "动画" to listOf(
-            HelpEntry("lantern anim play", "<动画名> [过渡tick] [loop|once] [速度]", "播放动画"),
-            HelpEntry("lantern anim stop", "<动画名> [过渡tick]", "停止动画"),
-            HelpEntry("lantern skill", "<玩家> <技能名>", "对玩家施放 MythicMobs 技能"),
-            HelpEntry("lantern var", "<键名> <值|del>", "设置/删除 molang 变量")
+            HelpEntry("lantern anim action", "<目标> <动作> [段]", "让目标播一个动作"),
+            HelpEntry("lantern anim clip", "<目标> <剪辑> [动画库] [loop|once]", "让目标播一段剪辑"),
+            HelpEntry("lantern anim stop", "<目标> [动作]", "停止动作"),
+            HelpEntry("lantern anim param", "<目标> <参数> <值|clear>", "设置服务端动画参数"),
+            HelpEntry("lantern anim trigger", "<目标> <触发器>", "发送动画触发器"),
+            HelpEntry("lantern anim validate", "", "查看动画定义的校验问题"),
+            HelpEntry("lantern anim debug", "[on|off] [玩家]", "开关客户端动画调试叠层"),
+            HelpEntry("lantern skill", "<玩家> <技能名>", "对玩家施放 MythicMobs 技能")
         ),
         "相机" to listOf(
             HelpEntry("lantern cam", "", "越肩与演出指令（回车查看全部子命令）"),

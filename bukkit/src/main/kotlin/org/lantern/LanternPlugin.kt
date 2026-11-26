@@ -25,9 +25,9 @@ class LanternPlugin : AyPlugin() {
     override fun onEnable() {
         instance = this
         Configurations.load()
-        org.lantern.animation.AnimationOrchestrator.load(this)
-        org.lantern.animation.AnimationGroupService.load(this)
-        org.lantern.animation.AnimationGroupService.start(this)
+        // 动作时间线每刻推进；服务端参数每半秒做一轮规则重算与视野补发
+        org.lantern.animation.ActionAuthority.start(this)
+        org.lantern.animation.ParamService.start(this)
         // 载体绑定：每秒一轮回收到期/失效条目，并对进入宿主视野的玩家补发
         org.lantern.bind.BindRegistry.start(this)
         CustomBlockTracker.load()
@@ -38,8 +38,7 @@ class LanternPlugin : AyPlugin() {
         Bukkit.getPluginManager().registerEvents(PlayerListener(), this)
         Bukkit.getPluginManager().registerEvents(BlockListener(), this)
         Bukkit.getPluginManager().registerEvents(WardrobeListener(), this)
-        Bukkit.getPluginManager().registerEvents(org.lantern.animation.DeathAnimationInterceptor(), this)
-        Bukkit.getPluginManager().registerEvents(org.lantern.animation.StateEventListener(), this)
+        Bukkit.getPluginManager().registerEvents(org.lantern.animation.ActionListener(), this)
         // 伤害数值弹出（世界图片系统的首个应用）
         Bukkit.getPluginManager().registerEvents(org.lantern.listen.DamageNumberListener(), this)
         // 注册消息通道
@@ -63,8 +62,8 @@ class LanternPlugin : AyPlugin() {
 
     override fun onDisable() {
         PlaceholderService.stopAll()
-        org.lantern.animation.AnimationOrchestrator.shutdown()
-        org.lantern.animation.AnimationGroupService.stop()
+        org.lantern.animation.ActionAuthority.shutdown()
+        org.lantern.animation.ParamService.stop()
         org.lantern.bind.BindRegistry.reset()
         org.lantern.input.InputLockManager.reset()
         CustomBlockTracker.stopAutoSave()

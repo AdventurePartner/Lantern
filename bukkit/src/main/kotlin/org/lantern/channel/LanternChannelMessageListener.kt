@@ -4,7 +4,7 @@ import com.google.gson.JsonParser
 import org.bukkit.Bukkit
 import org.bukkit.entity.Player
 import org.bukkit.plugin.messaging.PluginMessageListener
-import org.lantern.animation.AnimationOrchestrator
+import org.lantern.animation.ActionAuthority
 import org.lantern.config.UiConfigurations
 import org.lantern.core.protocol.LanternProtocol
 import org.lantern.handler.CacheHandler
@@ -20,9 +20,8 @@ class LanternChannelMessageListener : PluginMessageListener {
     private val COOLDOWN_MS = 50L
 
     /**
-     * 动画事件（type 3）限流：按 200ms 窗口计数，超过上限丢弃。
-     * 不能用键盘包那种「两包间隔 < 50ms 即丢」——一次翻滚起手会在同一毫秒连发
-     * suppress/invuln 两条，finish 与下一次起手也常挤在同一 tick
+     * 动作消息（type 5/6/7）限流：按 200ms 窗口计数，超过上限丢弃。
+     * 不能用键盘包那种「两包间隔 < 50ms 即丢」——连招的上一段播完与下一段起播常挤在同一 tick
      */
     private class EventWindow(var startMs: Long, var count: Int)
     private val eventWindows = ConcurrentHashMap<UUID, EventWindow>()
@@ -68,13 +67,21 @@ class LanternChannelMessageListener : PluginMessageListener {
                 val packet = LanternProtocol.decodeKeyboardC2S(message) ?: return
                 resolveKeyboard(player, packet.key, packet.press, packet.inGui)
             }
-            LanternProtocol.C2S_ANIMATION_EVENT_PACKET_TYPE -> {
-                // 动画生命周期事件。编码: type(1) + utf uuid + utf animation + utf event。
-                // 发包玩家一并传下去：suppress/invuln/request 只能作用于发包者本人，
-                // finish 对实体的情况要校验发包者确实在该实体附近——包里的 UUID 是客户端写的，不可信
+            // 动作消息：起播只作用于发包者本人；播完只认服务端指定的回报者（实例号与 UUID 是客户端写的，不可信）
+            LanternProtocol.C2S_ACTION_START_PACKET_TYPE -> {
                 if (!allowEvent(player.uniqueId)) return
-                val packet = LanternProtocol.decodeAnimationEventC2S(message) ?: return
-                AnimationOrchestrator.onClientFinished(player, packet.uuid, packet.animation, packet.event)
+                val packet = LanternProtocol.decodeActionStartC2S(message) ?: return
+                ActionAuthority.onActionStart(player, packet)
+            }
+            LanternProtocol.C2S_ACTION_REQUEST_PACKET_TYPE -> {
+                if (!allowEvent(player.uniqueId)) return
+                val packet = LanternProtocol.decodeActionRequestC2S(message) ?: return
+                ActionAuthority.onActionRequest(player, packet)
+            }
+            LanternProtocol.C2S_ACTION_FINISH_PACKET_TYPE -> {
+                if (!allowEvent(player.uniqueId)) return
+                val packet = LanternProtocol.decodeActionFinishC2S(message) ?: return
+                ActionAuthority.onActionFinish(player, packet)
             }
             LanternProtocol.C2S_UI_SCRIPT_PACKET_TYPE -> {
                 // 界面脚本 server.send：只认服务端加载过的界面，数据交给附属自己校验

@@ -12,8 +12,6 @@ object CacheHandler {
     val itemIcons: MutableMap<Int, ItemIconCache> = ConcurrentHashMap()
     val costumes: MutableMap<String, CostumeCache> = ConcurrentHashMap()
     val blockModels: MutableMap<String, BlockModelCache> = ConcurrentHashMap()
-    /** 玩家主动动作定义（playerActions.yml），客户端本地按键触发 */
-    val playerActions: MutableMap<String, org.lantern.cache.PlayerActionCache> = ConcurrentHashMap()
     /** 世界图片配置（worldImages.yml）：模板、自定义动画与伤害数值参数 */
     @Volatile
     var worldImages: WorldImageCache = WorldImageCache(org.bukkit.configuration.file.YamlConfiguration())

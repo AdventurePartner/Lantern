@@ -39,6 +39,7 @@ object NetworkHandler {
     private var cachedResourcePackKeyBytes: ByteArray? = null
     private var cachedChatChannelsBytes: ByteArray? = null
     private var cachedWorldImagesBytes: ByteArray? = null
+    private var cachedAnimDefsBytes: ByteArray? = null
     private val protocolInfoBytes = LanternProtocol.encodeProtocolInfo()
     private const val MAIN_CHANNEL = LanternProtocol.CHANNEL_MAIN
     /** lantern:main 的 opcode：22 世界图片配置 / 23 世界图片实例指令（与客户端分发表对齐） */
@@ -61,6 +62,7 @@ object NetworkHandler {
         cachedResourcePackKeyBytes = null
         cachedChatChannelsBytes = null
         cachedWorldImagesBytes = null
+        cachedAnimDefsBytes = null
     }
 
     private fun serializePacket(internalPacketId: Int, obj: JsonObject): ByteArray =
@@ -106,6 +108,8 @@ object NetworkHandler {
     private fun sendSyncData(player: Player) {
         sendResourcePackKey(player)
         sendCharactersPacket(player, Configurations.characters)
+        // 动画定义先于模型/外观：客户端按图 id 建实例（乱序到达时客户端会在定义到了之后补建）
+        sendAnimDefs(player)
         sendEntityModelsPacket(player, Configurations.models)
         sendKeyboards(player, CacheHandler.keys)
         org.lantern.camera.ShoulderCameraService.pushState(player)
@@ -115,11 +119,12 @@ object NetworkHandler {
         sendCostumesPacket(player, CacheHandler.costumes)
         sendCostumeAssignment(player, CostumeAssignmentHandler.getAll())
         sendBlockModels(player, CacheHandler.blockModels)
-        sendPlayerActions(player, CacheHandler.playerActions)
         sendWorldImages(player, CacheHandler.worldImages)
         sendBlockPositions(player)
         // 登录补发：绑定按宿主位置做半径广播，中途进服的玩家没收到过任何一条
         org.lantern.bind.BindRegistry.syncTo(player)
+        // 视野内实体的服务端动画参数
+        org.lantern.animation.ParamService.syncTo(player)
 
         // 延迟一秒发送同步结束包：新客户端据此后台刷新资源，旧客户端据此整包重载
         val reloadRunnable = Runnable { sendReloadResourceManagerPacket(player) }
@@ -217,39 +222,12 @@ object NetworkHandler {
                         "entityModels.yml 的 $it.geo = \"$geo\" 不以 geo/ 开头：GeckoLib 只扫描客户端 assets/lantern/geo/，该模型大概率不会渲染"
                     )
                 }
-                val animationFile = section.getConfigurationSection("animations")?.getString("file")
-                    ?: section.getString("animation")
-                if (!animationFile.isNullOrBlank() && !animationFile.startsWith("animations/")) {
-                    LanternPlugin.instance.logger.warning(
-                        "entityModels.yml 的 $it 动画文件 = \"$animationFile\" 不以 animations/ 开头：GeckoLib 只扫描客户端 assets/lantern/animations/"
-                    )
-                }
                 val obj = JsonObject()
                 obj.addProperty("name", name.colorify())
                 obj.addProperty("geo", geo)
                 obj.addProperty("texture", texture)
-
-                // 支持新格式 animations 和旧格式 animation
-                if (section.contains("animations")) {
-                    val animationsSection = section.getConfigurationSection("animations")
-                    if (animationsSection != null) {
-                        val animationsObj = JsonObject()
-                        animationsObj.addProperty("file", animationsSection.getString("file"))
-
-                        // 解析 states：任意状态 key，值支持动画名简写或展开（animation/mode/transition 三字段）
-                        if (animationsSection.contains("states")) {
-                            val statesSection = animationsSection.getConfigurationSection("states")
-                            if (statesSection != null) {
-                                animationsObj.add("states", buildStatesJson(statesSection))
-                            }
-                        }
-                        obj.add("animations", animationsObj)
-                    }
-                } else {
-                    // 旧格式
-                    obj.addProperty("animation", section.getString("animation"))
-                }
-
+                // 动画绑定在 AnimationRegistry 打包成图（`binding:model:条目名`），这里只带图 id
+                org.lantern.animation.AnimationRegistry.graphOfModel(it)?.let { graph -> obj.addProperty("graph", graph) }
                 obj.addProperty("scale", section.getDouble("scale"))
                 obj.addProperty("height", section.getDouble("height"))
                 obj.addProperty("width", section.getDouble("width"))
@@ -645,21 +623,7 @@ object NetworkHandler {
                 obj.addProperty("geo", cache.geo)
                 obj.addProperty("texture", cache.texture)
 
-                if (cache.animationFile.isNotBlank()) {
-                    val animationsObj = JsonObject()
-                    animationsObj.addProperty("file", cache.animationFile)
-                    val statesObj = JsonObject()
-                    cache.animationStates.forEach { (state, element) ->
-                        statesObj.add(state, element)
-                    }
-                    animationsObj.add("states", statesObj)
-                    if (cache.upperBodyBones.isNotEmpty()) {
-                        val bones = JsonArray()
-                        cache.upperBodyBones.forEach { bones.add(it) }
-                        animationsObj.add("upper-body-bones", bones)
-                    }
-                    obj.add("animations", animationsObj)
-                }
+                org.lantern.animation.AnimationRegistry.graphOfCostume(id)?.let { obj.addProperty("graph", it) }
                 if (cache.hostDriven) obj.addProperty("host-driven", true)
 
                 obj.addProperty("scale", cache.scale)
@@ -741,62 +705,6 @@ object NetworkHandler {
         Bukkit.getOnlinePlayers().forEach { sendCostumeAssignment(it, all) }
     }
 
-    /**
-     * 下发玩家主动动作定义（packet 19）。触发与播放都在客户端本地完成，
-     * 服务端只提供定义——因此不占播控广播，也没有输入往返延迟。
-     */
-    fun sendPlayerActions(player: Player, actions: Map<String, org.lantern.cache.PlayerActionCache>) {
-        val packet = JsonObject()
-        val array = com.google.gson.JsonArray()
-        actions.forEach { (id, action) ->
-            val entry = JsonObject()
-            entry.addProperty("id", id)
-            entry.addProperty("key", action.key)
-            entry.addProperty("file", action.file)
-            entry.addProperty("transition", action.transition)
-            entry.addProperty("exit-transition", action.exitTransition)
-            entry.addProperty("speed", action.speed)
-            entry.addProperty("cooldown", action.cooldown)
-            entry.addProperty("layer", action.layer)
-            entry.addProperty("uninterruptible", action.uninterruptible)
-            entry.addProperty("exclusive", action.exclusive)
-            entry.addProperty("suppress-vanilla-attack", action.suppressAttackMs)
-            entry.addProperty("invulnerable", action.invulnerableMs)
-            entry.addProperty("airborne", action.airborne)
-            entry.addProperty("require-ground", action.requireGround)
-            entry.addProperty("distance", action.distance)
-            entry.addProperty("dash-duration", action.dashDuration)
-            entry.addProperty("vertical", action.vertical)
-            entry.addProperty("trigger", action.trigger)
-            // server-checked：客户端不本地播放，改为上报请求给服务端把关（附属扩展点）。
-            // 配置值与附属的强制标记取并集
-            entry.addProperty(
-                "server-checked",
-                org.lantern.action.PlayerActionGateway.isServerChecked(id, action.serverChecked)
-            )
-            if (action.costume.isNotBlank()) entry.addProperty("costume", action.costume)
-            val directions = JsonObject()
-            action.directions.forEach { (dir, anim) -> directions.addProperty(dir, anim) }
-            entry.add("directions", directions)
-            if (action.steps.isNotEmpty()) {
-                val steps = com.google.gson.JsonArray()
-                action.steps.forEach { step ->
-                    val o = JsonObject()
-                    o.addProperty("animation", step["animation"].toString())
-                    o.addProperty("cancel-at", (step["cancel-at"] as? Number)?.toDouble() ?: 0.7)
-                    o.addProperty("window", (step["window"] as? Number)?.toLong() ?: 600L)
-                    o.addProperty("transition", (step["transition"] as? Number)?.toInt() ?: 2)
-                    o.addProperty("exit-transition", (step["exit-transition"] as? Number)?.toInt() ?: 3)
-                    steps.add(o)
-                }
-                entry.add("steps", steps)
-            }
-            array.add(entry)
-        }
-        packet.add("actions", array)
-        sendPacket(player, 19, packet)
-    }
-
     fun sendBlockModels(player: Player, blockModels: Map<String, BlockModelCache>) {
         val bytes = cachedBlockModelsBytes ?: run {
             val array = JsonArray()
@@ -850,45 +758,15 @@ object NetworkHandler {
     }
 
     /**
-     * 发送动画播控包（packet ID 15）。
-     * 客户端对该实体播放/停止指定动画；非 Lantern 模型实体的包会被客户端忽略。
+     * 动画广播半径（格），config.yml 的 animation-broadcast-radius（0 或负数 = 全服）。
+     * 只有能看见实体的客户端才需要它的动画包，视距外的包纯属浪费。取 getter 而非缓存，reload 后立即生效
      */
-    /**
-     * 播控广播范围：只发给同世界、且在半径内的玩家。
-     *
-     * 原先是 Bukkit.getOnlinePlayers() 全服广播——每次出招都乘以在线人数，
-     * 200 人同时在线时每秒数万个 JSON 包，MMO 规模下这是硬伤。收包方只有能看见
-     * 该实体的客户端才有意义，视距外的包纯属浪费。半径取渲染视距量级，
-     * 由 config.yml 的 animation-broadcast-radius 配置（0 或负数 = 退回全服广播）。
-     */
-    private inline fun broadcastNear(entity: Entity, send: (Player) -> Unit) {
-        val radius = animationBroadcastRadius
-        if (radius <= 0.0) {
-            Bukkit.getOnlinePlayers().forEach(send)
-            return
-        }
-        val origin = entity.location
-        val world = origin.world ?: return
-        val radiusSq = radius * radius
-        world.players.forEach { viewer ->
-            // 被编排的实体若是玩家本人，无论距离都要收到（自己的动作必须看得见）
-            if (viewer.uniqueId == entity.uniqueId ||
-                viewer.location.distanceSquared(origin) <= radiusSq
-            ) {
-                send(viewer)
-            }
-        }
-    }
-
-    /** 播控广播半径（格），config.yml 可调。取 getter 而非缓存，reload 后立即生效 */
     private val animationBroadcastRadius: Double
         get() = LanternPlugin.instance.config.getDouble("animation-broadcast-radius", 96.0)
 
     /**
-     * 能看见该实体的观察者列表（同世界 + 半径内，外加实体本人）。
-     *
-     * 与 [broadcastNear] 同一套范围判定，但返回列表而不是直接发包——
-     * 载体绑定需要知道「这一轮谁在范围内」来做进出补发，光有回调拿不到这个集合
+     * 能看见该实体的观察者列表（同世界 + 半径内，外加实体本人——自己的动作无论距离都要收到）。
+     * 动作播放、参数、触发器、载体绑定都按这个范围发
      */
     fun nearbyViewers(entity: Entity): List<Player> {
         val radius = animationBroadcastRadius
@@ -962,120 +840,70 @@ object NetworkHandler {
         sendPacket(player, 21, packet)
     }
 
-    /** 播控实例序号：每次 play 递增，客户端 finish 回带，服务端按实例而不是按名匹配 */
-    private val animationSeq = java.util.concurrent.atomic.AtomicLong()
+    // ------------------------------------------------------------ 动画（25 ~ 30）
 
-    fun sendAnimationControl(
-        player: Player,
-        entityUuid: UUID,
-        action: String,
-        animation: String,
-        transitionTicks: Int,
-        loop: Boolean,
-        speed: Float,
-        timeSeconds: Float? = null,
-        uninterruptible: Boolean = false,
-        layer: String? = null,
-        file: String? = null,
-        seq: Long = -1L,
-        exitTicks: Int? = null
-    ) {
+    /** packet 25：动画定义整份（extends 已展开）。进服与 /lantern reload 时下发，可缓存 */
+    fun sendAnimDefs(player: Player) {
+        val bytes = cachedAnimDefsBytes ?: run {
+            val packet = JsonObject()
+            packet.add("defs", org.lantern.animation.AnimationRegistry.bundle.json)
+            serializePacket(25, packet).also { cachedAnimDefsBytes = it }
+        }
+        sendSerializedPacket(player, bytes)
+    }
+
+    /** packet 26：实体的服务端动画参数（全量快照：values 里没有、clear 里列出的参数回到默认值） */
+    fun sendAnimParams(player: Player, entityUuid: UUID, values: JsonObject, clear: Collection<String> = emptyList()) {
         val packet = JsonObject()
         packet.addProperty("uuid", entityUuid.toString())
-        packet.addProperty("action", action)
-        packet.addProperty("animation", animation)
-        packet.addProperty("transition", transitionTicks.coerceAtLeast(0))
-        packet.addProperty("mode", if (loop) "loop" else "once")
-        packet.addProperty("speed", speed)
-        timeSeconds?.let { packet.addProperty("time", it) }
-        if (uninterruptible) packet.addProperty("uninterruptible", true)
-        layer?.takeIf { it.isNotBlank() }?.let { packet.addProperty("layer", it) }
-        // 剪辑所在动画库：不写则客户端用目标当前外观/模型绑定的库
-        file?.takeIf { it.isNotBlank() }?.let { packet.addProperty("file", it) }
-        if (seq >= 0L) packet.addProperty("seq", seq)
-        exitTicks?.let { packet.addProperty("exit", it.coerceAtLeast(0)) }
-        sendPacket(player, 15, packet)
+        packet.add("values", values)
+        val array = JsonArray()
+        clear.forEach { array.add(it) }
+        packet.add("clear", array)
+        sendPacket(player, 26, packet)
     }
 
-    /**
-     * 对实体播放指定动画（loop 循环直到 stop；once 播完自动回落并上报 finish）。
-     * 广播给全体在线玩家，同时驱动服务端编排（动作轨道/事件/链式）。
-     * speed 为负即倒放；uninterruptible 播放期间客户端拒绝新 play 顶替（霸体）。
-     */
-    fun playAnimation(
-        entity: Entity,
-        animation: String,
-        transitionTicks: Int = 5,
-        loop: Boolean = true,
-        speed: Float = 1.0f,
-        uninterruptible: Boolean = false,
-        layer: String? = null,
-        /** 剪辑所在动画库（相对 assets/lantern/ 的路径）；null = 目标当前外观/模型绑定的库 */
-        file: String? = null,
-        /** 播完清层的退出过渡 tick；null = 沿用起手过渡 */
-        exitTicks: Int? = null
-    ) {
-        // 负速度（倒放）合法：绝对值过小才视为无效回退 1.0
-        val safeSpeed = if (kotlin.math.abs(speed) > 0.01f) speed else 1.0f
-        // 濒死(假死亡)实体只允许 death 动画：MM ~onTimer 技能不受 setAI(false) 影响，
-        // 濒死期间的踩踏等 lanternanim 指令会顶掉正在播放的 die，导致死亡流程断裂
-        if (org.lantern.animation.DeathAnimationInterceptor.isDying(entity.uniqueId) &&
-            animation != org.lantern.animation.AnimationOrchestrator.deathAnimationOf(entity)
-        ) {
-            return
-        }
-        val seq = animationSeq.incrementAndGet()
-        broadcastNear(entity) {
-            sendAnimationControl(
-                it, entity.uniqueId, "play", animation, transitionTicks, loop, safeSpeed,
-                null, uninterruptible, layer, file, seq, exitTicks
-            )
-        }
-        org.lantern.animation.AnimationOrchestrator.onPlay(entity, animation, loop, seq)
-    }
-
-    /** 停止实体上由 [playAnimation] 播放的指定动画。 */
-    fun stopAnimation(entity: Entity, animation: String, transitionTicks: Int = 0) {
-        broadcastNear(entity) {
-            sendAnimationControl(it, entity.uniqueId, "stop", animation, transitionTicks, false, 1.0f)
-        }
-        org.lantern.animation.AnimationOrchestrator.onStop(entity, animation)
-    }
-
-    /** 暂停实体当前播控动画（冻结时间轴与 once 到期，直到 resume/stop）。 */
-    fun pauseAnimation(entity: Entity, animation: String) {
-        broadcastNear(entity) {
-            sendAnimationControl(it, entity.uniqueId, "pause", animation, 0, false, 1.0f)
-        }
-    }
-
-    /** 恢复实体被 [pauseAnimation] 暂停的播控动画。 */
-    fun resumeAnimation(entity: Entity, animation: String) {
-        broadcastNear(entity) {
-            sendAnimationControl(it, entity.uniqueId, "resume", animation, 0, false, 1.0f)
-        }
-    }
-
-    /** 跳转实体当前播控动画的时间轴到指定秒（loop 取模，once 钳制到长度内）。 */
-    fun seekAnimation(entity: Entity, animation: String, seconds: Float) {
-        broadcastNear(entity) {
-            sendAnimationControl(it, entity.uniqueId, "seek", animation, 0, false, 1.0f, seconds)
-        }
-    }
-
-    /**
-     * 同步实体的 molang 变量（packet 17，S2C 广播）。
-     * 值为字符串：数字或客户端求值的 molang 表达式（可引用 query.*）；空串 = 删除该变量。
-     * 更新为合并语义，只传需要变更的键值对。
-     */
-    fun setMolangVariables(entity: Entity, vars: Map<String, String>) {
+    /** packet 27：给实体发一个触发器（状态机 trigger: 与动作 trigger: 都能接） */
+    fun sendAnimTrigger(viewers: Collection<Player>, entityUuid: UUID, trigger: String) {
+        if (viewers.isEmpty()) return
         val packet = JsonObject()
-        packet.addProperty("uuid", entity.uniqueId.toString())
-        val varsObj = JsonObject()
-        vars.forEach { (key, value) -> varsObj.addProperty(key, value) }
-        packet.add("vars", varsObj)
-        val bytes = serializePacket(17, packet)
-        Bukkit.getOnlinePlayers().forEach { sendSerializedPacket(it, bytes) }
+        packet.addProperty("uuid", entityUuid.toString())
+        packet.addProperty("trigger", trigger)
+        val bytes = serializePacket(27, packet)
+        viewers.forEach { sendSerializedPacket(it, bytes) }
+    }
+
+    /** packet 28：动作播放；[packet] 由 ActionAuthority 拼好，这里只负责按观察者设 report 并发出 */
+    fun sendActionPlay(player: Player, packet: JsonObject) {
+        sendPacket(player, 28, packet)
+    }
+
+    /** packet 29：动作控制（stop / cancel / pause / resume / seek / speed / stop-action） */
+    fun sendActionControl(
+        viewers: Collection<Player>,
+        entityUuid: UUID,
+        instance: Long,
+        op: String,
+        value: Float? = null,
+        action: String? = null
+    ) {
+        if (viewers.isEmpty()) return
+        val packet = JsonObject()
+        packet.addProperty("uuid", entityUuid.toString())
+        packet.addProperty("instance", instance)
+        packet.addProperty("op", op)
+        value?.let { packet.addProperty("value", it) }
+        action?.let { packet.addProperty("action", it) }
+        val bytes = serializePacket(29, packet)
+        viewers.forEach { sendSerializedPacket(it, bytes) }
+    }
+
+    /** packet 30：调试叠层开关；target 为空 = 看准星对准的实体 */
+    fun sendAnimDebug(player: Player, enabled: Boolean, target: UUID? = null) {
+        val packet = JsonObject()
+        packet.addProperty("enabled", enabled)
+        target?.let { packet.addProperty("target", it.toString()) }
+        sendPacket(player, 30, packet)
     }
 
     /**
@@ -1130,70 +958,5 @@ object NetworkHandler {
 
     private fun sendPacket(player: Player, internalPacketId: Int, obj: JsonObject) {
         sendSerializedPacket(player, serializePacket(internalPacketId, obj))
-    }
-
-    /** entityModels 旧五状态 key：string 写法保持 string 下发（线上旧客户端按 asString 读） */
-    private val legacyStateKeys = setOf("idle", "walk", "attack", "hurt", "death")
-
-    /**
-     * 状态默认语义表（未显式配置 mode/transition 时服务端展开，客户端不做二次默认）：
-     * 一次性动作起手要快（2-3 tick），蓄力/空中过渡稍缓，持续姿态默认 5 tick。
-     * transition 默认值与事件驱动播放共用 AnimationOrchestrator.defaultTransitionOf（单一事实源）
-     */
-    private val stateDefaultModes = mapOf(
-        "jump" to "once", "landing" to "once", "spawn" to "once",
-        "heal" to "once", "attack" to "once", "pull_bow" to "hold"
-    )
-
-    private fun defaultModeOf(key: String): String {
-        stateDefaultModes[key]?.let { return it }
-        if (key.startsWith("hold_")) return "hold"
-        return "loop"
-    }
-
-    /**
-     * states 配置节 -> 下发 JSON。值两种写法：
-     * 简写 `sprint: run`（按默认语义表展开为完整 object）
-     * 展开：jump 下配 animation/mode/transition 三个字段
-     * 例外：旧五 key 的简写保持 string 下发，协议对旧客户端不变
-     */
-    private fun buildStatesJson(statesSection: org.bukkit.configuration.ConfigurationSection): JsonObject {
-        val statesObj = JsonObject()
-        for (key in statesSection.getKeys(false)) {
-            val raw = statesSection.get(key) ?: continue
-            when {
-                raw is String -> {
-                    if (raw.isBlank()) continue
-                    if (key in legacyStateKeys) {
-                        statesObj.addProperty(key, raw)
-                    } else {
-                        statesObj.add(key, expandState(key, raw, null))
-                    }
-                }
-                raw is org.bukkit.configuration.ConfigurationSection -> {
-                    val animation = raw.getString("animation")?.takeIf { it.isNotBlank() } ?: continue
-                    statesObj.add(key, expandState(key, animation, raw))
-                }
-            }
-        }
-        return statesObj
-    }
-
-    private fun expandState(
-        key: String,
-        animation: String,
-        section: org.bukkit.configuration.ConfigurationSection?
-    ): JsonObject {
-        val obj = JsonObject()
-        obj.addProperty("animation", animation)
-        obj.addProperty("mode", section?.getString("mode")?.takeIf { it.isNotBlank() } ?: defaultModeOf(key))
-        obj.addProperty(
-            "transition",
-            section?.getInt(
-                "transition",
-                org.lantern.animation.AnimationOrchestrator.defaultTransitionOf(key)
-            ) ?: org.lantern.animation.AnimationOrchestrator.defaultTransitionOf(key)
-        )
-        return obj
     }
 }

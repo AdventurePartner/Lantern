@@ -1,0 +1,110 @@
+# ============================================
+# Lantern 动画定义（示例，全部注释掉了）
+# ============================================
+#
+# 这个目录下的所有 .yml 都会被读取，文件名和子目录随意。每个文件里可以写四段：
+#   rigs     骨架：骨骼别名、遮罩区域
+#   graphs   动画图：参数、剪辑集、节点、层、可用动作
+#   actions  动作：翻滚、连招、技能、受击……（含伤害帧、无敌窗口、位移、冷却）
+#   params   服务端参数：客户端读作 v.名字，由 API / lanternparam / 规则设置
+#
+# 改完执行 /lantern reload，客户端立即生效；/lantern anim validate 查看校验问题（带 文件:行）。
+#
+# 内置 lantern:humanoid 图能用的剪辑键（外观/模型的 animation.clips 里映射）：
+#   移动  idle walk sprint sneak sneak_walk falling climb
+#         swim swim_move fly_static fly_move ride ride_move
+#   跳跃  jump sprint_jump landing
+#   姿态  use_bow_main use_bow_off use_shield_main use_shield_off use_eat
+#         hold_sword hold_axe hold_pickaxe hold_shovel hold_hoe hold_bow
+#         hold_crossbow hold_shield hold_trident hold_mace
+#   动作  attack_right attack_left hurt heal spawn death
+#   头部  head（叠加层）
+#
+# 注意：YAML 会把键名 on / off / yes / no 读成布尔值，所以状态转移的触发器写 trigger:，
+# 平滑分上升下降写 {rise, fall}。
+# ============================================
+
+# graphs:
+#   # 继承内置人形图：只改需要改的部分
+#   knight:
+#     extends: lantern:humanoid
+#     clipsets:
+#       default:
+#         library: animations/player/knight.animation.json
+#         clips: {idle: 待机, walk: 行走, sprint: 奔跑, jump: 跳跃, attack_right: 右砍, attack_left: 左砍}
+#       # 拿重型武器换一套剪辑，图的逻辑不变
+#       greatsword:
+#         extends: default
+#         library: animations/player/heavy.animation.json
+#         clips: {idle: 重剑待机, walk: 重剑行走}
+#     # 从上往下第一个满足的生效（客户端本地判定，换武器零延迟，别人看你也准）
+#     clipset:
+#       - {when: "q.item_lore_has('重型')", use: greatsword}
+#       - {use: default}
+#     params:
+#       # 派生参数：表达式 + 平滑
+#       exhausted: {expr: "q.health / q.max_health < 0.3", damp: 0.5}
+#     # 改父图里的具体节点：低血量时待机换成喘气
+#     override:
+#       ground.select.12:
+#         select:
+#           - {when: "v.exhausted > 0.5", clip: "@idle_tired"}
+#           - {clip: "@idle", sync: gait}
+#     # 去掉内置的左右交替，换成自己的连招；再加翻滚
+#     actions: [-lantern:attack, +knight_combo, +roll]
+
+# actions:
+#   roll:
+#     key: left_alt                 # 按键写法同 keys.yml
+#     cooldown: 0.8
+#     when: "q.is_on_ground"        # 发起条件（客户端求值）
+#     slot: full
+#     priority: 50                  # 低的打不断高的；同级默认能顶替（interruptible: false 不让顶）
+#     exclusive: true               # 翻滚期间不能出招
+#     clip:
+#       by-direction: {forward: 前翻滚, backward: 后翻滚, left: 左翻滚, right: 右翻滚}
+#     blend: {in: 0.05, out: 0.15}
+#     motion: {distance: 4.0, duration: 0.5, curve: ease_out}
+#     windows:                      # 玩法窗口：服务端执行
+#       invulnerable: [0, 0.5]
+#       lock: {attack: [0, 0.6]}
+#     events:
+#       - {at: 0.1, sound: lantern:roll}          # 表现：每个看得到的客户端本地播
+#
+#   knight_combo:
+#     trigger: attack               # 挥手触发；发起者本地先播，服务端校验后转播
+#     slot: upper
+#     window: 0.7                   # 上一段可接之后 0.7 秒内没接上就回到第一段
+#     suppress-vanilla-attack: true # 出招期间取消原版即时伤害，伤害交给下面的伤害帧
+#     length: 0.75                  # 剪辑长度提示（按百分比写的服务端事件要用；不写就等客户端回报）
+#     steps:
+#       - clip: 左砍
+#         cancel: 70%
+#         events:
+#           - {at: 0.35, server: {mm-skill: SwordDamage}}
+#           - {at: 0.3, camera: {action: shake, amplitude: 0.2, frequency: 10, duration: 0.2}}
+#       - clip: 右砍
+#         cancel: 70%
+#         events: [{at: 0.35, server: {mm-skill: SwordDamage}}]
+#       - clip: 蓄力砍
+#         cancel: 90%
+#         branch: {use: heavy_finisher}           # 可接窗口内按右键转去另一个动作
+#         events: [{at: 0.6, server: {mm-skill: HeavyDamage}}]
+#
+#   # 生物的死亡演出：先演完再真正死亡（原版尸体 20 刻就消失）
+#   boss_death:
+#     trigger: death
+#     authority: server
+#     slot: full
+#     priority: 1000
+#     clip: "@death"
+#     on-finish: kill
+
+# params:
+#   class:
+#     type: enum
+#     values: [none, warrior, mage]
+#     default: none
+#     rules:                        # 按权限自动设置（只对玩家），每秒重算
+#       - {value: mage, permission: rpg.class.mage}
+#       - {value: warrior, permission: rpg.class.warrior}
