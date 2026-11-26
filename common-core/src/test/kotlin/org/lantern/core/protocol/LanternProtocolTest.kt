@@ -194,7 +194,7 @@ class LanternProtocolTest {
     fun `a reordered join burst is delivered in full wherever the protocol info packet lands`() {
         val samples = PacketSamples.all()
         // NetworkHandler.sendPackets 的发送顺序，外加一个要分片的大包
-        val burst = listOf(7, 1, 2, 3, 18, 14, 4, 5, 8, 9, 10, 19, 22, 11)
+        val burst = listOf(7, 1, 25, 2, 3, 18, 14, 4, 5, 8, 9, 10, 26, 22, 11)
             .map { id -> id to samples.first { it.first == id }.second } + (5 to incompressiblePayload())
         val dataFrames = burst.flatMapIndexed { index, (packetId, payload) ->
             LanternProtocol.splitIntoChunks(LanternProtocol.encodeS2C(packetId, payload), index + 1)
@@ -224,7 +224,7 @@ class LanternProtocolTest {
     @Test
     fun `malformed frames are dropped without throwing`() {
         val decoder = PacketCodecTest.acceptedDecoder()
-        val good = LanternProtocol.encodeS2C(15, PacketSamples.animationControl())
+        val good = LanternProtocol.encodeS2C(28, PacketSamples.actionPlay())
 
         assertTrue(decoder.decode(good.copyOf(good.size - 3)).isEmpty())
         assertTrue(decoder.decode(good + byteArrayOf(0)).isEmpty())
@@ -263,13 +263,20 @@ class LanternProtocolTest {
     }
 
     @Test
-    fun `animation event round trips`() {
-        val encoded = LanternProtocol.encodeAnimationEventC2S("5f1c3a2e-8b4d-4c1a-9e2f-0a1b2c3d4e5f", "翻滚", "request:forward_left")
-
+    fun `action messages round trip`() {
+        val start = LanternProtocol.encodeActionStartC2S("翻滚", 2, "forward_left", (1L shl 40) + 9, 0.6f)
+        assertEquals(ActionStartC2SPacket("翻滚", 2, "forward_left", (1L shl 40) + 9, 0.6f), LanternProtocol.decodeActionStartC2S(start))
+        val request = LanternProtocol.encodeActionRequestC2S("重击", "none")
+        assertEquals(ActionRequestC2SPacket("重击", "none"), LanternProtocol.decodeActionRequestC2S(request))
+        val finish = LanternProtocol.encodeActionFinishC2S("5f1c3a2e-8b4d-4c1a-9e2f-0a1b2c3d4e5f", 77L, 1.25f)
         assertEquals(
-            AnimationEventC2SPacket("5f1c3a2e-8b4d-4c1a-9e2f-0a1b2c3d4e5f", "翻滚", "request:forward_left"),
-            LanternProtocol.decodeAnimationEventC2S(encoded)
+            ActionFinishC2SPacket("5f1c3a2e-8b4d-4c1a-9e2f-0a1b2c3d4e5f", 77L, 1.25f),
+            LanternProtocol.decodeActionFinishC2S(finish)
         )
+        // 类型字节不对、长度越界都拒收
+        assertNull(LanternProtocol.decodeActionStartC2S(request))
+        assertNull(LanternProtocol.decodeActionStartC2S(LanternProtocol.encodeActionStartC2S("", 0, "none", 1L, 1f)))
+        assertNull(LanternProtocol.decodeActionFinishC2S(LanternProtocol.encodeActionFinishC2S("x", 1L, Float.NaN)))
     }
 
     @Test

@@ -21,10 +21,29 @@ data class KeyboardC2SPacket(
     val inGui: Boolean
 )
 
-data class AnimationEventC2SPacket(
+/**
+ * predicted 动作已在发起者本地起播（[instance] 是发起者生成的实例号）。
+ * [length] 是本地解析到的剪辑长度：服务端没有剪辑资产，按百分比写的伤害帧/窗口靠它换算
+ */
+data class ActionStartC2SPacket(
+    val action: String,
+    val step: Int,
+    val direction: String,
+    val instance: Long,
+    val length: Float
+)
+
+/** confirmed 动作请求服务端放行 */
+data class ActionRequestC2SPacket(
+    val action: String,
+    val direction: String
+)
+
+/** 动作播完（[length] 是客户端读到的剪辑长度，服务端没有剪辑资产，靠它计时） */
+data class ActionFinishC2SPacket(
     val uuid: String,
-    val animation: String,
-    val event: String
+    val instance: Long,
+    val length: Float
 )
 
 /** 界面脚本 `server.send(name, data)`；[data] 是 JSON 文本，没带数据时为 `null` */
@@ -241,13 +260,13 @@ class MainPayloadDecoder {
  *   0x7F        协议版本：varint 版本号，格式永远不变
  * 包体：有字段表的包按 [PacketSchemas] 逐字段写，其余整包走 [BinaryJson]。
  *
- * C2S 帧沿用原格式：1 键盘、3 动画事件、4 界面脚本消息
+ * C2S 帧：1 键盘、4 界面脚本消息、5 动作起播、6 动作请求、7 动作播完（3 旧动画事件已退役）
  */
 object LanternProtocol {
     const val CHANNEL_MAIN = "lantern:main"
 
     /** 线上格式或 [PacketSchemas] 有任何改动都要加一 */
-    const val PROTOCOL_VERSION = 3
+    const val PROTOCOL_VERSION = 4
     /** 第一版：type 0 + int packetId + JSON 文本 */
     const val LEGACY_JSON_PROTOCOL_VERSION = 1
 
@@ -257,8 +276,10 @@ object LanternProtocol {
     const val PACKET_ID_MASK = 0x7F
 
     const val C2S_KEYBOARD_PACKET_TYPE = 1
-    const val C2S_ANIMATION_EVENT_PACKET_TYPE = 3
     const val C2S_UI_SCRIPT_PACKET_TYPE = 4
+    const val C2S_ACTION_START_PACKET_TYPE = 5
+    const val C2S_ACTION_REQUEST_PACKET_TYPE = 6
+    const val C2S_ACTION_FINISH_PACKET_TYPE = 7
 
     /** 界面脚本消息里 JSON 数据的上限（UTF-8 字节），整帧仍在一条插件消息之内 */
     const val MAX_UI_SCRIPT_DATA_BYTES = 32 * 1024 - 512
@@ -428,33 +449,79 @@ object LanternProtocol {
 
     private const val MAX_KEY_BYTES = 1024
 
-    fun encodeAnimationEventC2S(uuid: String, animation: String, event: String): ByteArray {
+    private const val MAX_ACTION_ID_CHARS = 128
+    private const val MAX_DIRECTION_CHARS = 32
+
+    private fun c2s(type: Int, body: (DataOutputStream) -> Unit): ByteArray {
         val output = ByteArrayOutputStream()
         DataOutputStream(output).use { data ->
-            data.writeByte(C2S_ANIMATION_EVENT_PACKET_TYPE)
-            data.writeUTF(uuid)
-            data.writeUTF(animation)
-            data.writeUTF(event)
+            data.writeByte(type)
+            body(data)
         }
         return output.toByteArray()
     }
 
-    fun decodeAnimationEventC2S(data: ByteArray): AnimationEventC2SPacket? {
+    private inline fun <T> readC2S(data: ByteArray, type: Int, body: (DataInputStream) -> T?): T? {
         if (data.isEmpty()) return null
         return try {
             DataInputStream(ByteArrayInputStream(data)).use { input ->
-                if (input.readByte().toInt() != C2S_ANIMATION_EVENT_PACKET_TYPE) return null
-                val uuid = input.readUTF()
-                if (uuid.length !in 1..64) return null
-                val animation = input.readUTF()
-                if (animation.length !in 1..256) return null
-                val event = input.readUTF()
-                if (event.length !in 1..32) return null
-                AnimationEventC2SPacket(uuid, animation, event)
+                if (input.readByte().toInt() != type) return null
+                body(input)
             }
         } catch (_: Exception) {
             null
         }
+    }
+
+    fun encodeActionStartC2S(action: String, step: Int, direction: String, instance: Long, length: Float): ByteArray =
+        c2s(C2S_ACTION_START_PACKET_TYPE) {
+            it.writeUTF(action)
+            it.writeByte(step)
+            it.writeUTF(direction)
+            it.writeLong(instance)
+            it.writeFloat(length)
+        }
+
+    fun decodeActionStartC2S(data: ByteArray): ActionStartC2SPacket? = readC2S(data, C2S_ACTION_START_PACKET_TYPE) { input ->
+        val action = input.readUTF()
+        if (action.length !in 1..MAX_ACTION_ID_CHARS) return@readC2S null
+        val step = input.readUnsignedByte()
+        val direction = input.readUTF()
+        if (direction.length !in 1..MAX_DIRECTION_CHARS) return@readC2S null
+        val instance = input.readLong()
+        val length = input.readFloat()
+        if (length.isNaN() || length < 0f || length > 3600f) return@readC2S null
+        ActionStartC2SPacket(action, step, direction, instance, length)
+    }
+
+    fun encodeActionRequestC2S(action: String, direction: String): ByteArray =
+        c2s(C2S_ACTION_REQUEST_PACKET_TYPE) {
+            it.writeUTF(action)
+            it.writeUTF(direction)
+        }
+
+    fun decodeActionRequestC2S(data: ByteArray): ActionRequestC2SPacket? = readC2S(data, C2S_ACTION_REQUEST_PACKET_TYPE) { input ->
+        val action = input.readUTF()
+        if (action.length !in 1..MAX_ACTION_ID_CHARS) return@readC2S null
+        val direction = input.readUTF()
+        if (direction.length !in 1..MAX_DIRECTION_CHARS) return@readC2S null
+        ActionRequestC2SPacket(action, direction)
+    }
+
+    fun encodeActionFinishC2S(uuid: String, instance: Long, length: Float): ByteArray =
+        c2s(C2S_ACTION_FINISH_PACKET_TYPE) {
+            it.writeUTF(uuid)
+            it.writeLong(instance)
+            it.writeFloat(length)
+        }
+
+    fun decodeActionFinishC2S(data: ByteArray): ActionFinishC2SPacket? = readC2S(data, C2S_ACTION_FINISH_PACKET_TYPE) { input ->
+        val uuid = input.readUTF()
+        if (uuid.length !in 1..64) return@readC2S null
+        val instance = input.readLong()
+        val length = input.readFloat()
+        if (length.isNaN() || length < 0f || length > 3600f) return@readC2S null
+        ActionFinishC2SPacket(uuid, instance, length)
     }
 
     /** 超出长度上限时返回 null，由调用方丢弃（脚本侧已先按同样的上限报错） */

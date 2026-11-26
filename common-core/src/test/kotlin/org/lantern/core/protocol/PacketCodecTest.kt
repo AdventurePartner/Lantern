@@ -48,28 +48,30 @@ class PacketCodecTest {
 
     @Test
     fun `unknown keys and mismatched types travel with their names`() {
-        val packet = PacketSamples.animationControl()
+        val packet = JsonObject()
+        packet.addProperty("uuid", "5f1c3a2e-8b4d-4c1a-9e2f-0a1b2c3d4e5f")
+        packet.addProperty("instance", 12L)
         packet.addProperty("brand-new", 3)
-        packet.addProperty("transition", "5")
-        packet.addProperty("action", "teleport")
+        packet.addProperty("value", "5")
+        packet.addProperty("op", "teleport")
         val misses = mutableListOf<String>()
 
-        val decoded = roundTrip(15, packet, misses)
+        val decoded = roundTrip(29, packet, misses)
 
         assertEquals(canonical(viaJson(packet)), canonical(decoded))
-        assertEquals(setOf("brand-new", "transition", "action"), misses.toSet())
+        assertEquals(setOf("brand-new", "value", "op"), misses.toSet())
     }
 
     @Test
     fun `nested record misses report their path`() {
-        val packet = PacketSamples.entityModels()
-        packet.getAsJsonArray("models")[0].asJsonObject.getAsJsonObject("animations").addProperty("extra", true)
+        val packet = PacketSamples.all().first { it.first == 8 }.second.deepCopy()
+        packet.getAsJsonArray("costumes")[0].asJsonObject.getAsJsonObject("offset").addProperty("extra", true)
         val misses = mutableListOf<String>()
 
-        val decoded = roundTrip(2, packet, misses)
+        val decoded = roundTrip(8, packet, misses)
 
         assertEquals(canonical(viaJson(packet)), canonical(decoded))
-        assertEquals(listOf("models[].animations.extra"), misses)
+        assertEquals(listOf("costumes[].offset.extra"), misses)
     }
 
     @Test

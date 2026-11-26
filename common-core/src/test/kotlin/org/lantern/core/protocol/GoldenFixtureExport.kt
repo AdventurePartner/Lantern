@@ -57,27 +57,25 @@ class GoldenFixtureExport {
 
     /** 覆盖 PacketSamples 没走到的编码分支：字段表缺口、非标准数字类型、null 处理、UUID 压缩 */
     private fun extraSamples(): List<Pair<Int, JsonObject>> = listOf(
-        // Integral 字段给了 Double：整字段带键名进附加字段区
-        15 to obj {
+        // Integral 字段给了 Double、choice 取值不在表里：整字段带键名进附加字段区
+        29 to obj {
             it.addProperty("uuid", "5f1c3a2e-8b4d-4c1a-9e2f-0a1b2c3d4e5f")
-            it.addProperty("action", "play")
-            it.addProperty("animation", "attack")
-            it.addProperty("transition", 5.0)
-            it.addProperty("mode", "sometimes")
-            it.addProperty("speed", 1.5f)
+            it.addProperty("instance", 5.0)
+            it.addProperty("op", "sometimes")
+            it.addProperty("value", 1.5f)
         },
         // 嵌套记录里多出的键
-        2 to obj {
-            val models = JsonArray()
-            models.add(obj { model ->
-                model.addProperty("name", "a")
-                model.addProperty("extra-field", 3)
-                model.add("animations", obj { anim ->
-                    anim.addProperty("file", "animations/a.json")
-                    anim.addProperty("unknown", true)
+        8 to obj {
+            val costumes = JsonArray()
+            costumes.add(obj { costume ->
+                costume.addProperty("id", "a")
+                costume.addProperty("extra-field", 3)
+                costume.add("offset", obj { offset ->
+                    offset.addProperty("x", 1.0)
+                    offset.addProperty("unknown", true)
                 })
             })
-            it.add("models", models)
+            it.add("costumes", costumes)
         },
         // 类型化列表里有 null：整个字段走通用编码
         9 to obj {
@@ -165,14 +163,37 @@ class GoldenFixtureExport {
                 }
             } ?: JsonNull.INSTANCE)
         })
-        fun animation(bytes: ByteArray) = array.add(JsonObject().also {
-            it.addProperty("kind", "animation")
+        fun actionStart(bytes: ByteArray) = array.add(JsonObject().also {
+            it.addProperty("kind", "actionStart")
             it.addProperty("bytes", hex(bytes))
-            it.add("expected", LanternProtocol.decodeAnimationEventC2S(bytes)?.let { p ->
+            it.add("expected", LanternProtocol.decodeActionStartC2S(bytes)?.let { p ->
+                obj { e ->
+                    e.addProperty("action", p.action)
+                    e.addProperty("step", p.step)
+                    e.addProperty("direction", p.direction)
+                    e.addProperty("instance", p.instance.toString())
+                    e.addProperty("length", Integer.toHexString(java.lang.Float.floatToRawIntBits(p.length)))
+                }
+            } ?: JsonNull.INSTANCE)
+        })
+        fun actionRequest(bytes: ByteArray) = array.add(JsonObject().also {
+            it.addProperty("kind", "actionRequest")
+            it.addProperty("bytes", hex(bytes))
+            it.add("expected", LanternProtocol.decodeActionRequestC2S(bytes)?.let { p ->
+                obj { e ->
+                    e.addProperty("action", p.action)
+                    e.addProperty("direction", p.direction)
+                }
+            } ?: JsonNull.INSTANCE)
+        })
+        fun actionFinish(bytes: ByteArray) = array.add(JsonObject().also {
+            it.addProperty("kind", "actionFinish")
+            it.addProperty("bytes", hex(bytes))
+            it.add("expected", LanternProtocol.decodeActionFinishC2S(bytes)?.let { p ->
                 obj { e ->
                     e.addProperty("uuid", p.uuid)
-                    e.addProperty("animation", p.animation)
-                    e.addProperty("event", p.event)
+                    e.addProperty("instance", p.instance.toString())
+                    e.addProperty("length", Integer.toHexString(java.lang.Float.floatToRawIntBits(p.length)))
                 }
             } ?: JsonNull.INSTANCE)
         })
@@ -212,13 +233,24 @@ class GoldenFixtureExport {
         ).forEach { keyboard(it, LanternProtocol.decodeKeyboardC2S(it)) }
 
         listOf(
-            LanternProtocol.encodeAnimationEventC2S("5f1c3a2e-8b4d-4c1a-9e2f-0a1b2c3d4e5f", "翻滚", "request:forward_left"),
-            LanternProtocol.encodeAnimationEventC2S("x", "😀\u0000", "finish:12"),
-            LanternProtocol.encodeAnimationEventC2S("", "a", "finish"),
-            LanternProtocol.encodeAnimationEventC2S("x", "a", "e".repeat(33)),
-            LanternProtocol.encodeAnimationEventC2S("x", "a", "e".repeat(32)),
-            byteArrayOf(3, 0, 2, 0x41)
-        ).forEach { animation(it) }
+            LanternProtocol.encodeActionStartC2S("翻滚", 0, "forward_left", (1L shl 40) + 1, 0.6f),
+            LanternProtocol.encodeActionStartC2S("😀\u0000", 255, "none", -1L, 0f),
+            LanternProtocol.encodeActionStartC2S("", 0, "none", 1L, 1f),
+            LanternProtocol.encodeActionStartC2S("a", 1, "d".repeat(33), 1L, 1f),
+            LanternProtocol.encodeActionStartC2S("a".repeat(128), 1, "d".repeat(32), Long.MAX_VALUE, Float.NaN),
+            byteArrayOf(5, 0, 2, 0x41)
+        ).forEach { actionStart(it) }
+        listOf(
+            LanternProtocol.encodeActionRequestC2S("重击", "none"),
+            LanternProtocol.encodeActionRequestC2S("a".repeat(129), "none"),
+            byteArrayOf(6, 0, 1, 0x41)
+        ).forEach { actionRequest(it) }
+        listOf(
+            LanternProtocol.encodeActionFinishC2S("5f1c3a2e-8b4d-4c1a-9e2f-0a1b2c3d4e5f", 77L, 1.25f),
+            LanternProtocol.encodeActionFinishC2S("x", 1L, Float.NaN),
+            LanternProtocol.encodeActionFinishC2S("x", 1L, -1f),
+            LanternProtocol.encodeActionFinishC2S("", 1L, 1f)
+        ).forEach { actionFinish(it) }
 
         listOf(
             LanternProtocol.encodeUiScriptC2S("shop", "buy", """{"item":"钻石剑","count":2}""")!!,

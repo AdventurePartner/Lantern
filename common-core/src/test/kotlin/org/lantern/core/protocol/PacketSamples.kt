@@ -25,17 +25,6 @@ object PacketSamples {
         12 to blockUpdate("remove"),
         13 to placeholder(),
         14 to chatChannels(),
-        15 to animationControl(),
-        15 to obj {
-            it.addProperty("uuid", ENTITY)
-            it.addProperty("action", "seek")
-            it.addProperty("animation", "walk")
-            it.addProperty("transition", 0)
-            it.addProperty("mode", "loop")
-            it.addProperty("speed", 1.0f)
-            it.addProperty("time", 1.25f)
-        },
-        17 to molang(),
         18 to obj {
             it.addProperty("action", "shoulder")
             it.addProperty("enabled", true)
@@ -86,7 +75,6 @@ object PacketSamples {
             it.addProperty("frequency", 10)
             it.addProperty("duration", 1)
         },
-        19 to playerActions(),
         20 to obj {
             it.addProperty("follower", ENTITY)
             it.addProperty("host", PLAYER)
@@ -141,13 +129,67 @@ object PacketSamples {
             it.addProperty("screen-id", "shop")
             it.addProperty("event", "refresh")
         },
+        25 to animDefs(),
+        26 to animParams(),
+        26 to obj {
+            it.addProperty("uuid", PLAYER)
+            it.add("values", JsonObject())
+            val clear = JsonArray()
+            clear.add("class")
+            it.add("clear", clear)
+        },
+        27 to obj {
+            it.addProperty("uuid", ENTITY)
+            it.addProperty("trigger", "roar")
+        },
+        28 to actionPlay(),
+        // 临时动作（lanternanim）
+        28 to obj {
+            it.addProperty("uuid", ENTITY)
+            it.addProperty("step", 0)
+            it.addProperty("direction", "none")
+            it.addProperty("instance", 4321L)
+            it.addProperty("offset", 0.0f)
+            it.addProperty("report", true)
+            it.addProperty("clip", "咆哮")
+            it.addProperty("library", "animations/boss/skeleton_king.animation.json")
+            it.addProperty("slot", "full")
+            it.addProperty("priority", 100)
+            it.addProperty("loop", false)
+            it.addProperty("speed", 1.0f)
+            it.addProperty("blend-in", 0.15f)
+            it.addProperty("blend-out", 0.25f)
+        },
+        29 to obj {
+            it.addProperty("uuid", PLAYER)
+            it.addProperty("instance", (1L shl 40) + 3)
+            it.addProperty("op", "cancel")
+        },
+        29 to obj {
+            it.addProperty("uuid", ENTITY)
+            it.addProperty("instance", 0L)
+            it.addProperty("op", "stop-action")
+            it.addProperty("action", "咆哮")
+        },
+        29 to obj {
+            it.addProperty("uuid", ENTITY)
+            it.addProperty("instance", 4321L)
+            it.addProperty("op", "seek")
+            it.addProperty("value", 1.25f)
+        },
+        30 to obj { it.addProperty("enabled", true) },
+        30 to obj {
+            it.addProperty("enabled", false)
+            it.addProperty("target", PLAYER)
+        },
         99 to obj { it.addProperty("full", false) }
     )
 
     fun sized(): List<Triple<String, Int, JsonObject>> = listOf(
-        Triple("op 15 animation play", 15, animationControl()),
+        Triple("op 28 action play", 28, actionPlay()),
         Triple("op 12 block add", 12, blockUpdate("add")),
-        Triple("op 17 molang", 17, molang()),
+        Triple("op 26 params", 26, animParams()),
+        Triple("op 25 anim defs", 25, animDefs()),
         Triple("op 18 camera lock", 18, cameraLock()),
         Triple("op 1 characters x30", 1, characters(30)),
         Triple("op 2 entity models x20", 2, entityModels(20)),
@@ -155,17 +197,6 @@ object PacketSamples {
         Triple("op 5 ui screens", 5, uiScreens(10))
     )
 
-    fun animationControl(): JsonObject = obj {
-        it.addProperty("uuid", ENTITY)
-        it.addProperty("action", "play")
-        it.addProperty("animation", "attack")
-        it.addProperty("transition", 5)
-        it.addProperty("mode", "once")
-        it.addProperty("speed", 1.0f)
-        it.addProperty("layer", "combat")
-        it.addProperty("seq", 1234L)
-        it.addProperty("exit", 3)
-    }
 
     fun entityModels(count: Int = 3): JsonObject {
         val array = JsonArray()
@@ -174,22 +205,8 @@ object PacketSamples {
                 it.addProperty("name", "§c骷髅王 $index")
                 it.addProperty("geo", "geo/boss/skeleton_king.geo.json")
                 it.addProperty("texture", "textures/entity/boss/skeleton_king.png")
-                if (index == 1) {
-                    it.addProperty("animation", "animations/boss/skeleton_king.animation.json")
-                } else {
-                    it.add("animations", obj { animations ->
-                        animations.addProperty("file", "animations/boss/skeleton_king.animation.json")
-                        animations.add("states", obj { states ->
-                            states.addProperty("idle", "idle")
-                            states.addProperty("walk", "walk")
-                            states.add("attack", obj { state ->
-                                state.addProperty("animation", "attack_heavy")
-                                state.addProperty("mode", "once")
-                                state.addProperty("transition", 3)
-                            })
-                        })
-                    })
-                }
+                // 没配动画的模型不写 graph
+                if (index != 1) it.addProperty("graph", "binding:model:骷髅王")
                 it.addProperty("scale", 1.5)
                 it.addProperty("height", 2.4)
                 it.addProperty("width", 0.9)
@@ -261,11 +278,105 @@ object PacketSamples {
         if (action == "add") it.addProperty("v", 4)
     }
 
-    fun molang(): JsonObject = obj {
-        it.addProperty("uuid", ENTITY)
-        it.add("vars", obj { vars ->
-            vars.addProperty("v.charge", "0.75")
-            vars.addProperty("v.speed", "query.ground_speed * 2")
+    fun actionPlay(): JsonObject = obj {
+        it.addProperty("uuid", PLAYER)
+        it.addProperty("action", "翻滚")
+        it.addProperty("step", 0)
+        it.addProperty("direction", "forward_left")
+        it.addProperty("instance", (1L shl 40) + 7)
+        it.addProperty("offset", 0.05f)
+        it.addProperty("report", false)
+    }
+
+    fun animParams(): JsonObject = obj {
+        it.addProperty("uuid", PLAYER)
+        it.add("values", obj { values ->
+            values.addProperty("class", "mage")
+            values.addProperty("rage", 0.75)
+            values.addProperty("stance", 2)
+        })
+        it.add("clear", JsonArray())
+    }
+
+    /** 动画定义：tree 字段原样走通用编码，取一小份有代表性的结构 */
+    fun animDefs(): JsonObject = obj {
+        it.add("defs", obj { defs ->
+            defs.add("rigs", obj { rigs ->
+                rigs.add("lantern:humanoid", obj { rig ->
+                    rig.add("masks", obj { masks ->
+                        val upper = JsonArray()
+                        listOf("body", "head", "rightarm").forEach(upper::add)
+                        masks.add("upper_body", upper)
+                        masks.add("lower_body", obj { m -> m.addProperty("rest-of", "upper_body") })
+                    })
+                })
+            })
+            defs.add("graphs", obj { graphs ->
+                graphs.add("binding:player_default", obj { graph ->
+                    graph.addProperty("rig", "lantern:humanoid")
+                    graph.add("clipsets", obj { sets ->
+                        sets.add("default", obj { set ->
+                            set.addProperty("library", "animations/player/player_default.animation.json")
+                            set.add("clips", obj { clips ->
+                                clips.addProperty("idle", "待机")
+                                clips.addProperty("walk", "行走")
+                            })
+                        })
+                    })
+                    val layers = JsonArray()
+                    layers.add(obj { layer ->
+                        layer.addProperty("name", "base")
+                        layer.add("node", obj { node ->
+                            val options = JsonArray()
+                            options.add(obj { o ->
+                                o.addProperty("when", "q.is_moving")
+                                o.addProperty("clip", "@walk")
+                                o.addProperty("speed", "math.clamp(q.ground_speed / 4.3, 0.5, 1.5)")
+                            })
+                            options.add("@idle")
+                            node.add("select", options)
+                            node.addProperty("min-time", 0.15)
+                        })
+                    })
+                    layers.add(obj { layer ->
+                        layer.addProperty("name", "full")
+                        layer.addProperty("slot", "full")
+                    })
+                    graph.add("layers", layers)
+                    val actions = JsonArray()
+                    actions.add("翻滚")
+                    graph.add("actions", actions)
+                })
+            })
+            defs.add("actions", obj { actions ->
+                actions.add("翻滚", obj { action ->
+                    action.addProperty("key", "left_alt")
+                    action.addProperty("slot", "full")
+                    action.addProperty("priority", 50)
+                    action.addProperty("cooldown", 0.8)
+                    action.add("clip", obj { clip ->
+                        clip.add("by-direction", obj { d ->
+                            d.addProperty("forward", "前翻滚")
+                            d.addProperty("backward", "后翻滚")
+                        })
+                    })
+                    action.add("windows", obj { w ->
+                        val range = JsonArray()
+                        range.add(0)
+                        range.add("10t")
+                        w.add("invulnerable", range)
+                    })
+                })
+            })
+            defs.add("params", obj { params ->
+                params.add("class", obj { p ->
+                    p.addProperty("type", "enum")
+                    val values = JsonArray()
+                    values.add("none")
+                    values.add("mage")
+                    p.add("values", values)
+                })
+            })
         })
     }
 
@@ -324,20 +435,7 @@ object PacketSamples {
             it.addProperty("display-name", "§b默认外观")
             it.addProperty("geo", "geo/player/default.geo.json")
             it.addProperty("texture", "textures/player/default.png")
-            it.add("animations", obj { animations ->
-                animations.addProperty("file", "animations/player/default.animation.json")
-                animations.add("states", obj { states ->
-                    states.addProperty("idle", "idle")
-                    states.add("jump", obj { state ->
-                        state.addProperty("animation", "jump")
-                        state.addProperty("mode", "hold")
-                    })
-                })
-                val bones = JsonArray()
-                bones.add("torso")
-                bones.add("left_arm")
-                animations.add("upper-body-bones", bones)
-            })
+            it.addProperty("graph", "binding:costume:player_default")
             it.addProperty("host-driven", true)
             it.addProperty("scale", 1.0)
             it.add("offset", xyz(0.0, 0.0, 0.0))
@@ -461,71 +559,6 @@ object PacketSamples {
             })
         }
         it.add("keyframes", frames)
-    }
-
-    private fun playerActions(): JsonObject {
-        val actions = JsonArray()
-        actions.add(obj {
-            it.addProperty("id", "翻滚")
-            it.addProperty("key", "left_alt")
-            it.addProperty("file", "animations/player/roll.animation.json")
-            it.addProperty("transition", 2)
-            it.addProperty("exit-transition", 5)
-            it.addProperty("speed", 1.0)
-            it.addProperty("cooldown", 800L)
-            it.addProperty("layer", "motion")
-            it.addProperty("uninterruptible", true)
-            it.addProperty("exclusive", true)
-            it.addProperty("suppress-vanilla-attack", 0L)
-            it.addProperty("invulnerable", 500L)
-            it.addProperty("airborne", true)
-            it.addProperty("require-ground", false)
-            it.addProperty("distance", 4.0)
-            it.addProperty("dash-duration", 300L)
-            it.addProperty("vertical", 0.0)
-            it.addProperty("trigger", "key")
-            it.addProperty("server-checked", false)
-            it.add("directions", obj { directions ->
-                directions.addProperty("forward", "前翻滚")
-                directions.addProperty("backward", "后翻滚")
-                directions.addProperty("none", "前翻滚")
-            })
-        })
-        actions.add(obj {
-            it.addProperty("id", "连击")
-            it.addProperty("key", "")
-            it.addProperty("file", "animations/player/player_default.animation.json")
-            it.addProperty("transition", 2)
-            it.addProperty("exit-transition", 3)
-            it.addProperty("speed", 1.0)
-            it.addProperty("cooldown", 0L)
-            it.addProperty("layer", "combat")
-            it.addProperty("uninterruptible", false)
-            it.addProperty("exclusive", false)
-            it.addProperty("suppress-vanilla-attack", 400L)
-            it.addProperty("invulnerable", 0L)
-            it.addProperty("airborne", true)
-            it.addProperty("require-ground", false)
-            it.addProperty("distance", 0.0)
-            it.addProperty("dash-duration", 0L)
-            it.addProperty("vertical", 0.0)
-            it.addProperty("trigger", "attack")
-            it.addProperty("server-checked", true)
-            it.addProperty("costume", "player_default")
-            it.add("directions", JsonObject())
-            val steps = JsonArray()
-            listOf("左砍", "右砍", "蓄力砍").forEach { animation ->
-                steps.add(obj { step ->
-                    step.addProperty("animation", animation)
-                    step.addProperty("cancel-at", 0.7)
-                    step.addProperty("window", 600L)
-                    step.addProperty("transition", 2)
-                    step.addProperty("exit-transition", 3)
-                })
-            }
-            it.add("steps", steps)
-        })
-        return obj { it.add("actions", actions) }
     }
 
     private fun worldImages(): JsonObject = obj {

@@ -29,8 +29,7 @@ internal object PacketSchemas {
                 "models",
                 record(
                     str("name"), str("geo"), str("texture"),
-                    obj("animations", record(str("file"), tree("states"))),
-                    str("animation"), num("scale"), num("height"), num("width"), bool("hidden"), num("offset-y")
+                    str("graph"), num("scale"), num("height"), num("width"), bool("hidden"), num("offset-y")
                 )
             )
         ),
@@ -43,10 +42,7 @@ internal object PacketSchemas {
                 "costumes",
                 record(
                     str("id"), str("display-name"), str("geo"), str("texture"),
-                    obj(
-                        "animations",
-                        record(str("file"), tree("states"), list("upper-body-bones", FieldType.Str))
-                    ),
+                    str("graph"),
                     bool("host-driven"), num("scale"), obj("offset", XYZ), str("slot"), bool("bone-sync"),
                     obj(
                         "bone-mapping",
@@ -86,21 +82,6 @@ internal object PacketSchemas {
             ),
             tree("style")
         ),
-        15 to record(
-            uuid("uuid"),
-            choice("action", "play", "stop", "pause", "resume", "seek"),
-            str("animation"),
-            int("transition"),
-            choice("mode", "loop", "once"),
-            num("speed"),
-            num("time"),
-            bool("uninterruptible"),
-            str("layer"),
-            str("file"),
-            int("seq"),
-            int("exit")
-        ),
-        17 to record(uuid("uuid"), map("vars", FieldType.Str)),
         // 18 按 action 分好几种形态，这里取所有形态字段的并集，没出现的字段只占一位有无标记
         18 to record(
             choice("action", "shoulder", "lock", "unlock", "shake", "fov", "offset", "clear", "path", "watch"),
@@ -119,25 +100,6 @@ internal object PacketSchemas {
             ),
             obj("pos", XYZ), obj("look", XYZ)
         ),
-        19 to record(
-            list(
-                "actions",
-                record(
-                    str("id"), str("key"), str("file"), int("transition"), int("exit-transition"), num("speed"),
-                    int("cooldown"), str("layer"), bool("uninterruptible"), bool("exclusive"),
-                    int("suppress-vanilla-attack"), int("invulnerable"), bool("airborne"), bool("require-ground"),
-                    num("distance"), int("dash-duration"), num("vertical"), str("trigger"), bool("server-checked"),
-                    str("costume"), map("directions", FieldType.Str),
-                    list(
-                        "steps",
-                        record(
-                            str("animation"), num("cancel-at"), int("window"), int("transition"),
-                            int("exit-transition")
-                        )
-                    )
-                )
-            )
-        ),
         20 to record(
             uuid("follower"), uuid("host"), list("offset", FieldType.Num), bool("rotate"), bool("visible"),
             int("durationMs")
@@ -145,6 +107,24 @@ internal object PacketSchemas {
         21 to record(str("id"), list("locks", FieldType.Str), int("durationMs"), bool("clear")),
         23 to record(choice("action", "spawn", "remove", "clear"), tree("images")),
         24 to record(str("screen-id"), str("event"), tree("data")),
+        // 动画定义整份（rigs / graphs / actions / params，extends 已展开），进服与 /lantern reload 时下发
+        25 to record(tree("defs")),
+        // 服务端参数：values 是 参数名 -> 数值或枚举文本；clear 里的参数回到默认值
+        26 to record(uuid("uuid"), tree("values"), list("clear", FieldType.Str)),
+        27 to record(uuid("uuid"), str("trigger")),
+        // 动作播放：action 为空时是临时动作，按 clip / library / slot 等播一段剪辑
+        28 to record(
+            uuid("uuid"), str("action"), int("step"), str("direction"), int("instance"), num("offset"), bool("report"),
+            str("clip"), str("library"), str("slot"), int("priority"), bool("loop"), num("speed"),
+            num("blend-in"), num("blend-out")
+        ),
+        29 to record(
+            uuid("uuid"), int("instance"),
+            choice("op", "stop", "cancel", "pause", "resume", "seek", "speed", "stop-action"),
+            num("value"), str("action")
+        ),
+        // 调试叠层开关；target 为空 = 看准星对准的实体
+        30 to record(bool("enabled"), uuid("target")),
         99 to record(bool("full"))
     )
 
