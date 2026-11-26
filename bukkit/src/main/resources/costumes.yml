@@ -12,7 +12,7 @@
 #
 # 字段说明：
 #   display-name   显示名
-#   geo / texture  模型与贴图路径
+#   geo / texture  模型与贴图路径；整替外观写 texture: skin（或不写）用玩家自己的皮肤
 #   animation      动画绑定：
 #       graph      用哪张动画图（内置 lantern:humanoid，或 animation/ 下自己写的图）
 #       library    剪辑所在的动画库
@@ -42,7 +42,8 @@ player_default:
   slot: full_body
   bone-sync: false
   geo: "geo/player/player_default.geo.json"
-  texture: "textures/player/player_default.png"
+  # 方块人模板按玩家皮肤的 UV 做的：贴图用每个玩家自己的皮肤
+  texture: skin
   animation:
     graph: lantern:humanoid
     library: "animations/player/player_default.animation.json"

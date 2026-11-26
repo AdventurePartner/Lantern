@@ -215,8 +215,8 @@ object CostumeHandler {
                 Lantern.logger.warn("[Lantern] Costume model resource missing: {} ({})", wrapper.modelLocation, costumeId)
                 return false
             }
-            // hostDriven 外观画的是玩家自己的皮肤，配置里的贴图路径不参与渲染
-            if (!wrapper.hostDriven && wrapper.textureUrl == null && !LanternAssets.hasResource(wrapper.textureLocation)) {
+            // 用玩家皮肤的整替外观不看配置里的贴图路径
+            if (!wrapper.playerSkin && wrapper.textureUrl == null && !LanternAssets.hasResource(wrapper.textureLocation)) {
                 if (AssetSync.isLoading) return false
                 brokenCostumes.add(costumeId)
                 Lantern.logger.warn("[Lantern] Costume texture resource missing: {} ({})", wrapper.textureLocation, costumeId)

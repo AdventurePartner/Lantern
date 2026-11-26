@@ -192,8 +192,8 @@ object CostumeHandler {
      */
     private fun isCostumeReady(costumeId: String, wrapper: CostumeModelWrapper): Boolean {
         if (costumeId !in validatedCostumes) {
-            // hostDriven 外观画的是玩家皮肤，配置里的 texture 不参与渲染
-            if (!wrapper.hostDriven && wrapper.textureUrl == null && !LanternAssets.hasResource(wrapper.textureLocation)) {
+            // 用玩家皮肤的整替外观不看配置里的 texture
+            if (!wrapper.playerSkin && wrapper.textureUrl == null && !LanternAssets.hasResource(wrapper.textureLocation)) {
                 // 资源还在后台加载时不记成损坏：加载完成前记下的标记会一直挡住渲染
                 if (AssetSync.isLoading) return false
                 brokenCostumes.add(costumeId)

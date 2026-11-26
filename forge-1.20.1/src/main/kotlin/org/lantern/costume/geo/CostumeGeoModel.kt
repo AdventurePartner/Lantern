@@ -25,7 +25,7 @@ class CostumeGeoModel(
     override fun getModelResource(animatable: CostumeAnimatable?): ResourceLocation = wrapper.modelLocation
 
     override fun getTextureResource(animatable: CostumeAnimatable?): ResourceLocation {
-        if (wrapper.hostDriven) {
+        if (wrapper.playerSkin) {
             (animatable?.currentEntity as? AbstractClientPlayer)?.let { return PlayerBridge.skinTexture(it) }
         }
         val url = wrapper.textureUrl

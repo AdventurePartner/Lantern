@@ -25,7 +25,9 @@ class CostumeModelWrapper(
      * 玩家整替外观：由动画图驱动（姿态直写骨骼），不走六部件快照与 GeckoLib 控制器。
      * 普通装饰外观保持 false 走快照路径
      */
-    val hostDriven: Boolean = false
+    val hostDriven: Boolean = false,
+    /** 整替外观用玩家自己的皮肤当贴图（配置 `texture: skin` 或不写贴图） */
+    val playerSkin: Boolean = false
 ) {
     /** 图默认剪辑集的动画库（GeckoLib 的 getAnimationResource 用）；定义可能晚于外观到达，所以每次现取 */
     val animationLocation: ResourceLocation get() = AnimLibraries.locationOf(graph)

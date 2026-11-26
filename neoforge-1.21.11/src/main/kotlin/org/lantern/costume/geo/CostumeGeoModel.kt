@@ -15,7 +15,7 @@ import software.bernie.geckolib.renderer.base.GeoRenderState
  */
 class CostumeGeoModel(
     private val wrapper: CostumeModelWrapper,
-    /** P1 玩家宿主化：per-UUID 渲染器的归属玩家，hostDriven 时贴图取其真实皮肤 */
+    /** P1 玩家宿主化：per-UUID 渲染器的归属玩家，用皮肤的整替外观贴图取其真实皮肤 */
     @Volatile private var ownerPlayerId: java.util.UUID? = null
 ) : GeoModel<CostumeAnimatable>() {
 
@@ -24,12 +24,12 @@ class CostumeGeoModel(
     }
 
     /**
-     * hostDriven：返回玩家真实皮肤（几何 UV 即标准 64x64 皮肤布局，
+     * 写 texture: skin 的整替外观返回玩家真实皮肤（几何 UV 即标准 64x64 皮肤布局，
      * 方块人=玩家皮肤人偶）；皮肤未加载时回落 wrapper 静态贴图。
      * 皮肤链：Connection.getPlayerInfo(uuid).getSkin().body().texturePath()
      */
     override fun getTextureResource(renderState: GeoRenderState): Identifier {
-        if (wrapper.hostDriven) {
+        if (wrapper.playerSkin) {
             val playerId = ownerPlayerId ?: return superTexture()
             val skin = net.minecraft.client.Minecraft.getInstance().connection
                 ?.getPlayerInfo(playerId)?.skin

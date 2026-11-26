@@ -342,6 +342,8 @@ object NetworkParser {
             val slot = CostumeSlot.fromString(it.get("slot")?.asString ?: "full_body")
             val boneSyncEnabled = it.get("bone-sync")?.asBoolean ?: true
             val hostDriven = it.get("host-driven")?.asBoolean ?: false
+            // 整替外观写了贴图就用它；不写或写 skin 用玩家自己的皮肤（方块人模板这类按皮肤 UV 做的模型）
+            val playerSkin = hostDriven && (texturePath.isBlank() || texturePath.equals("skin", ignoreCase = true))
             val boneMapping = it.getAsJsonObject("bone-mapping")?.let { bm ->
                 BoneMapping(
                     head = bm.get("head")?.asString ?: "head",
@@ -367,7 +369,8 @@ object NetworkParser {
                 slot = slot,
                 boneSyncEnabled = boneSyncEnabled,
                 boneMapping = boneMapping,
-                hostDriven = hostDriven
+                hostDriven = hostDriven,
+                playerSkin = playerSkin
             )
 
             definitions[id] = wrapper
