@@ -39,9 +39,7 @@ Lantern 分为两部分：
 | `plugins/Lantern/blockModels.yml` | 自定义方块 | [自定义方块](../world/custom-blocks.md) |
 | `plugins/Lantern/entityModels.yml` | 生物显示成自定义模型 | [生物模型](../world/entity-models.md) |
 | `plugins/Lantern/costumes.yml` | 玩家外观 | [玩家外观](../player/costumes.md) |
-| `plugins/Lantern/playerActions.yml` | 玩家主动动作（翻滚闪避、连招） | [玩家动作](../player/actions.md) |
-| `plugins/Lantern/animationGroups.yml` | 按条件自动切换动作组 | [玩家动作](../player/actions.md) |
-| `plugins/Lantern/animations.yml` | 动作的时间线打点（伤害帧、特效帧、音效、镜头） | [玩家动作](../player/actions.md) |
+| `plugins/Lantern/animation/` | 动画图、动作（翻滚、连招、技能、伤害帧）、服务端动画参数；目录下所有 yml 都会读取 | [动画系统概览](../animation/overview.md) |
 | `plugins/Lantern/camera.yml` | 越肩视角配置 | [相机系统](../camera/camera.md) |
 | `plugins/Lantern/cameraPaths/` | 打点运镜存档（命令生成） | [相机系统](../camera/camera.md) |
 | `plugins/Lantern/itemIcons.yml` | 物品图标替换 | [图片文字、物品图标和资源包](../assets/assets-and-icons.md) |

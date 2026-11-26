@@ -1,80 +1,103 @@
 # Lantern MythicMobs 机制指南
 
-> Lantern 向 MythicMobs 注册的五个自定义机制：`lanternanim`（动画播控）、`lanternvar`（molang 变量）、`lanterncam`（相机演出）、`lanternlock`（输入锁）、`lanternbind`（载体绑定）。
+> Lantern 向 MythicMobs 注册的自定义机制：`lanternaction`（播动作）、`lanternanim`（播剪辑）、`lanternparam`（动画参数）、`lanterntrigger`（动画触发器）、`lanterncam`（相机演出）、`lanternlock`（输入锁）、`lanternbind`（载体绑定）。
 > 前置：服务端安装 MythicMobs 5.x（softdepend，未安装时插件正常加载、机制不可用）。启动日志出现
-> `MythicMobs integration enabled (mechanics: lanternanim / lanim, lanternvar / lvar, lanterncam, lanternlock / llock, lanternbind / lbind)` 即注册成功。
+> `MythicMobs integration enabled (mechanics: lanternaction / laction, lanternanim / lanim, lanternparam / lparam, lanterntrigger / ltrigger, lanterncam, lanternlock / llock, lanternbind / lbind)` 即注册成功。
 
 通用约定：
 
-- 五个机制都是**目标实体机制**（ITargetedEntitySkill），目标由 MythicMobs targeter 决定——`@Self`、`@Trigger`、`@PlayersInRadius{r=10}`、`@NearestPlayer{r=20}` 等全部可用；
-- `lanternanim`/`lanternvar`/`lanternbind` 作用于**任意实体**；`lanterncam`/`lanternlock` 仅对**玩家**生效（非玩家目标自动跳过该目标）；
+- 全部机制都是**目标实体机制**（ITargetedEntitySkill），目标由 MythicMobs targeter 决定——`@Self`、`@Trigger`、`@PlayersInRadius{r=10}`、`@NearestPlayer{r=20}` 等全部可用；
+- 动画四个机制与 `lanternbind` 作用于**任意实体**（玩家看整替外观的动画图，生物按 entityModels.yml 的 `name` 匹配）；`lanterncam`/`lanternlock` 仅对**玩家**生效（非玩家目标自动跳过该目标）；
 - 技能可能在异步线程执行，机制内部已调度回主线程；
 - 参数写法 `参数=值`，别名见各表；未写的参数用默认值。
 
 ---
 
-## 1. lanternanim（动画播控，别名 lanim）
+## 1. lanternaction（播动作，别名 laction）
 
-对目标实体播放 / 停止 Lantern 动画（模型按 entityModels.yml 的 `name` 匹配；未匹配模型的实体会忽略该包）。
+让目标播一个[动作](../animation/actions.md)。动作的伤害帧、无敌窗口、锁输入、服务端事件都会按动作定义在服务端执行。
 
 ```yaml
 skills:
-  - skill{s=踩踏} @Self
-  # 或直接内联：
-  - lanternanim{anim=踩踏;t=3} @Self
+  - lanternaction{id=boss_slam} @Self
+  - lanternaction{id=roll;dir=backward} @Self
+  - lanternaction{id=boss_slam;stop=true} @Self     # 停止
 ```
 
 | 参数 | 别名 | 默认 | 说明 |
 |---|---|---|---|
-| `anim` | `a` | （必填） | 动画名（.animation.json 里的动画 clips 名） |
-| `time` | `t` | 5 | 过渡 tick（0 = 立即切入；一次性动作建议 2-3） |
-| `mode` | `m` | loop | `loop` 循环直到停止；`once` 播一次自动回落并上报 finish |
-| `speed` | `sp` | 1.0 | 播放速度倍率（>0.01） |
-| `remove` | `r` | false | true = 停止该动画（stop 语义），此时 anim 为要停止的动画名 |
-| `file` | `lib` | （空） | 剪辑所在的动画库，相对客户端 `assets/lantern/`。**给玩家放技能动画必须配**——不配就从玩家**当前外观**的库里找，外观随主手物品切换，换个物品技能就空放 |
-| `exit` | `x` | 同 `time` | 播完清层的退出过渡 tick |
+| `id` | `action`、`a` | （必填） | 动作 id |
+| `step` | | 0 | 从第几段开始（连招） |
+| `direction` | `dir` | none | 方向，影响 `by-direction` 剪辑与位移方向 |
+| `stop` | `remove`、`r` | false | true = 停止这个动作 |
 
-```yaml
-- lanternanim{anim=剑仙神剑极阵;m=once;t=3;file=animations/player/sword_immortal.animation.json} @self
-```
-
-行为要点：
-
-- **播控优先级**：播控动画覆盖行走/姿态链；死亡动画期间（濒死保护）其它 lanternanim 会被忽略，防止踩踏指令顶掉 die；
-- `once` 播完客户端上报 finish → 可配合轨道 `next` 链式接续；
-- 配合轨道：动画本身可以带 actions（音效/命令/mm-skill/camera），见动作轨道文档。
-
-示例——二段连击（once 链）：
-
-```yaml
-快速挥击:
-  cooldown: 3
-  skills:
-    - lanternanim{a=挥击1;m=once;t=2} @Self
-```
-
-（挥击1 的轨道 `next: 挥击2`，播完自动接。）
+服务端可以让任何实体播任何动作，不要求动作在它的图的 `actions` 里。
 
 ---
 
-## 2. lanternvar（molang 变量，别名 lvar)
+## 2. lanternanim（播剪辑，别名 lanim）
 
-对目标实体设置/删除 molang 变量，客户端动画表达式可实时读取（`variable.名字`）。
+不写动作定义、直接让目标播一段剪辑（临时动作），适合一次性的技能演出。
 
 ```yaml
 skills:
-  - lanternvar{k=amplitude;v=0.5} @Self
-  - lanternvar{k=rage;v=math.sin(query.time_stamp/100)} @Self
-  - lanternvar{k=amplitude;v=} @Self   # 空值 = 删除该变量
+  - lanternanim{clip=咆哮} @Self
+  - lanternanim{clip=剑仙神剑极阵;file=animations/player/sword_immortal.animation.json;in=0.1} @Self
+  - lanternanim{clip=蓄力;mode=loop} @Self
+  - lanternanim{clip=蓄力;stop=true} @Self      # 停止这段
+  - lanternanim{pause=true} @Self               # 暂停目标全部动作
+  - lanternanim{seek=1.5} @Self                 # 跳转到 1.5 秒
 ```
 
 | 参数 | 别名 | 默认 | 说明 |
 |---|---|---|---|
-| `k` | `key` | （必填） | 变量名（裸名，客户端按 `variable.名字` 引用） |
-| `v` | `value` | （必填） | 数字字面量 **或** molang 表达式（表达式每次采样时求值，可引用 `query.*`）；空串 = 删除 |
+| `clip` | `c`、`anim`、`a` | （必填，除非只做 seek / pause） | 剪辑名 |
+| `file` | `lib` | 目标当前剪辑集的动画文件 | 剪辑所在的动画文件，相对客户端 `assets/lantern/`。**给玩家放技能动画建议写上**：不写就从玩家当前剪辑集里找，剪辑集随手持物品切换，换个物品就找不到了 |
+| `slot` | `s` | 图里第一个动作槽 | 播在哪个动作槽 |
+| `mode` | `m` | once | `once` 播一遍 / `loop` 循环到停止 |
+| `priority` | `pr` | 100 | 优先级，低于正在播的动作时起不来 |
+| `speed` | `sp` | 1.0 | 播放速度 |
+| `in` / `out` | | 0.25 | 淡入 / 淡出秒数 |
+| `stop` | `remove`、`r` | false | true = 停止这段剪辑；不写 clip 时停止全部动作 |
+| `seek` | `sk` | | 跳转到第几秒 |
+| `pause` | `p` | | true 暂停 / false 恢复 |
 
-- 变量按实体隔离，广播给所有可见玩家（packet 17）；
-- 典型用法：动画关键帧写 `math.sin(query.anim_time * 360) * variable.amplitude`，Boss 技能用 lanternvar 调 amplitude 实现同一动画不同幅度。
+需要伤害帧、无敌、冷却时，写成动作再用 `lanternaction`。
+
+---
+
+## 2.1 lanternparam（动画参数，别名 lparam）
+
+设置目标的[服务端动画参数](../animation/graphs.md#服务端参数)，动画图里用 `v.名字` 读取。
+
+```yaml
+skills:
+  - lanternparam{k=phase;v=2} @Self
+  - lanternparam{k=enraged;v=true} @Self
+  - lanternparam{k=phase;v=} @Self       # 空值 = 清除，回到规则或默认值
+```
+
+| 参数 | 别名 | 说明 |
+|---|---|---|
+| `k` | `key` | 参数名，必须在 `animation/` 的 `params` 段或图的 `params` 里声明过 |
+| `v` | `value` | 值：数字参数写数字，布尔参数写 `true` / `false`，枚举参数写声明过的取值；空值清除 |
+
+值不合法时控制台会给出原因。参数只发给能看到这个实体的玩家，进入视野时自动补发。
+
+---
+
+## 2.2 lanterntrigger（动画触发器，别名 ltrigger）
+
+给目标发一个[触发器](../animation/graphs.md#触发器)：图里 `trigger:` 写了它的状态转移、`trigger:` 写了它的动作都会响应。
+
+```yaml
+skills:
+  - lanterntrigger{t=enrage} @Self
+```
+
+| 参数 | 别名 | 说明 |
+|---|---|---|
+| `t` | `trigger` | 触发器名（小写字母、数字和 `_ . : -`） |
 
 ---
 
@@ -149,14 +172,14 @@ skills:
 怒吼:
   cooldown: 12
   skills:
-    - lanternanim{a=咆哮;m=once;t=3} @Self
+    - lanternaction{id=咆哮} @Self
     - lanterncam{a=fov;v=105;t=0.6} @PlayersInRadius{r=14}
     - lanterncam{a=lock;y=1.5;d=2.5;sync=true} @PlayersInRadius{r=14}
     - delay{t=10}
     - lanterncam{amp=0.35;freq=9;sdur=0.7} @PlayersInRadius{r=14}
 ```
 
-（动画轨道负责音效/命中判定，lanterncam 负责玩家观感，两者按各自时间轴叠加。）
+（动作的事件负责音效/命中判定，lanterncam 负责玩家观感，两者按各自时间轴叠加。）
 
 ---
 
@@ -183,10 +206,12 @@ skills:
 ```yaml
 重击:
   skills:
-    - lanternanim{a=重击;m=once;t=2} @Self
+    - lanternanim{clip=重击} @Self
     - lanternlock{actions=move,turn;time=1200} @Self
     - damage{a=20} @PlayersInRadius{r=4}
 ```
+
+锁的时长要和动画对齐时，也可以把锁写进动作的 `windows.lock`，由动作时间线负责。
 
 完整说明见[载体绑定与输入锁](../interaction/bind-and-input-lock.md)。
 
@@ -222,19 +247,57 @@ skills:
 
 ---
 
-## 4. 机制 vs 动作轨道，怎么选
+## 4. 机制还是动作事件，怎么选
 
 | 场景 | 推荐 |
 |---|---|
-| 动画播到固定 tick 必然发生（音效、震屏、命令） | 动作轨道 camera/sound/mm-skill 节点——配在动画上，任何触发源都带效果 |
-| 条件/时机由 MM 技能逻辑决定（冷却、血量、随机、targeter 圈定） | lanterncam / lanternanim / lanternvar 机制 |
-| 同一个震屏既要在动画轨道又在技能里 | 两边都写没冲突，效果会叠加（注意幅度别叠加过头） |
+| 动画播到固定时间必然发生（伤害、音效、震屏、命令） | 写在[动作](../animation/actions.md#事件)的 `events` 里，任何途径播这个动作都带效果 |
+| 条件/时机由 MM 技能逻辑决定（冷却、血量、随机、targeter 圈定） | MM 技能里用 lanternaction / lanterncam / lanternparam 等机制 |
+| 动作的伤害帧要放 MM 技能 | 动作事件写 `server: {mm-skill: 技能名}`，以该实体为施法者释放 |
+
+### 玩家普攻连招
+
+玩家普攻用 Lantern 动作管「什么时候」（左键出招、连招段数、接招间隔、伤害帧），MM 技能管「打中之后怎样」（伤害、范围、特效）：
+
+```yaml
+# plugins/Lantern/animation/warrior.yml
+actions:
+  warrior_combo:
+    trigger: attack                # 左键
+    slot: upper
+    window: 0.7                    # 可接下一刀之后 0.7 秒没接上，回到第一刀
+    suppress-vanilla-attack: true  # 原版近战伤害全部取消，伤害只来自 MM
+    steps:
+      - {clip: attack1, cancel: 70%, events: [{at: 0.30, server: {mm-skill: warrior_hit_1}}]}
+      - {clip: attack2, cancel: 70%, events: [{at: 0.30, server: {mm-skill: warrior_hit_2}}]}
+      - {clip: attack3, cancel: 90%, events: [{at: 0.45, server: {mm-skill: warrior_hit_3}}]}
+graphs:
+  warrior:
+    extends: lantern:humanoid
+    actions: [-lantern:attack, +warrior_combo]
+```
+
+```yaml
+# plugins/MythicMobs/Skills/warrior.yml
+warrior_hit_1:
+  Skills:
+  - damage{a=6} @EntitiesInCone{a=100;r=3.5}
+  - sound{s=entity.player.attack.sweep;p=1.2} @Self
+```
+
+- `cancel` 是这一段播到哪里可以接下一段，决定出刀节奏；`window` 决定停手多久回到第一刀
+- 伤害帧 `at` 按剪辑里挥砍到位的那一帧填；写秒数不需要 `length`
+- `EntitiesInCone` 默认只选活体、不含施法者；`r` 一定要写（默认 16 格）
+- 改完动作 `/lantern reload`，改完技能 `/mm reload`
+
+为什么不在 MM 技能里用 `lanternaction` 驱动普攻：MM 收不到玩家的左键（`~onAttack` 这类触发器是给怪物用的），而且服务端发起的动作要等一个往返才回到攻击者自己的屏幕上；`trigger: attack` 的动作在客户端当帧就出招，伤害帧由服务端时间线准时触发。
 
 ## 5. 排查
 
 - 启动日志无 `MythicMobs integration enabled` → MM 未装或加载顺序问题（装了 MM 后首次启动需再重启一次）；
-- `lanternanim` 无反应 → 实体自定义名与 entityModels.yml `name` 不一致（去色后必须完全相同）；
+- `lanternaction` / `lanternanim` 无反应 → 实体自定义名与 entityModels.yml `name` 不一致（去色后必须完全相同）；剪辑名在动画文件里找不到（看客户端日志）；动作 id 不存在（看服务端警告）；
+- `lanternparam` 报参数没有声明 → 先在 `animation/` 的 `params` 段声明；
 - `lanterncam{a=path}` 无反应 → 存档不存在或关键帧不足 2 个，看服务端日志 warning；
 - `lanternlock` 无反应 → 目标不是玩家，或客户端 mod 版本过旧（老客户端会跳过未知包号）；
 - `lantern bind` 报实体不存在 → summon 后没给 `delay`，召唤当帧实体还没落进实体表；
-- 表达式不生效 → 变量名区分大小写；表达式在客户端求值，确认客户端 mod 已更新到对应版本。
+- 参数改了动画没变 → 图里用 `v.名字` 读；`/lantern anim debug` 打开调试叠层看参数值。

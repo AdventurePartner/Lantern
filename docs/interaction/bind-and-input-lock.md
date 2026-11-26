@@ -169,7 +169,7 @@ BindRegistry.followersOf(hostUuid);
 ```yml
 重击:
   Skills:
-  - lanternanim{anim=重击;mode=once} @Self
+  - lanternanim{clip=重击} @Self
   - lanternlock{actions=move,turn;time=1200} @Self
   - damage{a=20} @PIR{r=4}
 ```
@@ -186,6 +186,8 @@ BindRegistry.followersOf(hostUuid);
 | `time` / `t` | 毫秒，缺省 `1000` |
 
 时长的经验值 = 动画时长 + 一点余量。动画 20 tick（1 秒）就给 1100～1200。
+
+锁要和某个动作严格对齐时，写进[动作](../animation/actions.md#玩法窗口)的 `windows.lock`：服务端按动作时间线上锁，暂停、变速都跟着走。
 
 目标必须是玩家。生物没有键盘输入可压，对生物用 `setAI` 之类的原版手段。
 
@@ -204,52 +206,33 @@ BindRegistry.followersOf(hostUuid);
 
 ### 和翻滚的关系
 
-锁了 `move` 之后，翻滚读到的方向键是空的，会走 `none` 那一段。不用额外配置。
+锁了 `move` 之后，按键动作（翻滚等）不会发起，进行中的位移也会立刻停下：锁的意思就是「这段时间不许动」。
 
-`attack` 锁和动作的 `suppress-vanilla-attack` 是两件事：前者是**按不下去**（挥击都不发生，连招也不会推进），后者是**打得出去但不结算伤害**（伤害交给动画时间线的伤害帧）。
+`attack` 锁和动作的 `suppress-vanilla-attack` 是两件事：前者是**按不下去**（挥击都不发生，连招也不会推进），后者是**打得出去但不结算伤害**（伤害交给动作的伤害帧）。
 
 ---
 
 ## 动作交给服务端把关
 
-默认情况下 `playerActions.yml` 里的动作是客户端按下即播，不等服务器——这是动作手感的根基，不要轻易改。
+按键动作默认是 `predicted`：客户端按下即播，同时告诉服务端，服务端校验冷却与条件后转播给其他玩家；校验不过就让发起者撤回。这是动作手感的根基，不要轻易改。
 
-需要扣蓝、扣耐力、查冷却的招式，给它配上：
-
-```yml
-处决:
-  key: "r"
-  file: "animations/player/execute.animation.json"
-  server-checked: true
-  directions:
-    none: "处决"
-```
-
-配了之后：客户端按键不再本地播放，改成把请求发给服务端 → 服务端抛 `LanternPlayerActionRequestEvent` → 没人拦就播出去。
-
-没装任何附属插件时它照样能用，只是多一个来回的延迟。资源扣除这件事 Lantern 本身不管，它只提供「玩家想出这一招」这个信号和「准不准」这个开关：
+需要扣蓝、扣耐力的招式，监听 `LanternActionRequestEvent`：
 
 ```java
 @EventHandler
-public void onRequest(LanternPlayerActionRequestEvent event) {
-    if (!myEnergyApi.tryConsume(event.getPlayer(), 30)) {
-        event.setCancelled(true);   // 蓝不够，不播
+public void onRequest(LanternActionRequestEvent event) {
+    if (event.getActionId().equals("处决") && !myEnergyApi.tryConsume(event.getPlayer(), 30)) {
+        event.setCancelled(true);   // 蓝不够：predicted 动作在发起者那边撤回，别人看不到
     }
 }
 ```
 
-附属也可以不改配置，直接在 reload 前把某条动作标成服务端把关：
-
-```java
-PlayerActionGateway.markServerChecked("处决");
-```
-
-代价要说清楚：`server-checked: true` 的动作会有一个 RTT 的出招延迟，翻滚闪避这类吃手感的动作不要开。
+不想让玩家先看到动作再被撤回时，把动作写成 `authority: confirmed`：客户端只发请求，服务端放行后所有人一起播。代价是一个往返的出招延迟，翻滚闪避这类吃手感的动作不要用。详见[动作 · 谁说了算](../animation/actions.md#谁说了算authority)。
 
 ---
 
 ## 相关文档
 
-- [玩家动作](../player/actions.md) —— 翻滚、连招、动作组
+- [动作](../animation/actions.md) —— 翻滚、连招、伤害帧、无敌窗口
 - [生物模型](../world/entity-models.md) —— 载体的模型怎么配
 - [MythicMobs 联动](../integrations/mythic-mechanics.md) —— 全部机制一览

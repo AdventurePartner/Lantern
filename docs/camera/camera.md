@@ -148,27 +148,35 @@ shoulder:
 - 运镜期间可以打字、移动（不改输入语义）；运镜中可叠加震屏；
 - 存档是明文 yml（speed/loop/keyframes），可手工精修；tab 补全会列出已存档路径 ID。
 
-## 4. 动作轨道编排（动画轨道里直接配相机）
+## 4. 在动作里配相机
 
-动作轨道的 actions 支持 camera 节点——动画播到指定 tick 时，对**该实体半径内同世界玩家**广播相机指令，不需要写任何 MythicMobs 技能：
+[动作](../animation/actions.md#事件)的 `events` 支持相机事件，动作播到指定时间时触发，不需要写 MythicMobs 技能。分两种：
 
 ```yaml
-树妖:
-  踩踏:
-    actions:
-      - { at: 14, sound: {s: entity.ravager.attack, v: 2.0, p: 0.65},
-          camera: {action: shake, amplitude: 0.35, frequency: 9, duration: 0.7, radius: 16} }
-  登场:
-    actions:
-      - { at: 0, camera: {action: path, id: boss_intro, speed: 1, radius: 24} }
-      - { at: 120, camera: {action: clear, radius: 24} }
+actions:
+  boss_stomp:
+    authority: server
+    clip: "@stomp"
+    events:
+      # 服务端事件：对该实体半径内同世界的玩家广播
+      - {at: 0.7, server: {camera: {action: shake, amplitude: 0.35, frequency: 9, duration: 0.7}, radius: 16}}
+      - {at: 0.7, server: {sound: entity.ravager.attack, volume: 2.0, pitch: 0.65}}
+  boss_intro:
+    authority: server
+    clip: "@roar"
+    events:
+      - {at: 0, server: {camera: {action: path, id: boss_intro, speed: 1}, radius: 24}}
+      - {at: 6, server: {camera: {action: clear}, radius: 24}}
+  heavy_slash:
+    trigger: attack
+    clip: 重劈
+    events:
+      # 表现事件：每个客户端本地执行，只作用于出招的玩家本人（零延迟）
+      - {at: 0.3, camera: {action: shake, amplitude: 0.2, frequency: 10, duration: 0.2}}
 ```
 
-- `radius`（默认 16）以**播放动画的实体**为圆心；其余字段与 §3.2 演出指令的 packet 字段同名直通（amplitude/frequency/duration/decay/value/transition/pitch/yaw/roll/smooth/sync/x/y/z/target）；
-- `action: path` 用 `id` 引用 cameraPaths 存档（缺档写日志告警，不影响轨道其余动作）；
-- 同一轨道可混排 sound/command/mm-skill/camera；轨道被打断时未到点的相机动作一并取消。
-
-轨道文件（`animations.yml`）的完整写法见[玩家动作](../player/actions.md#伤害帧与特效帧)。
+- **服务端相机事件**（写在 `server:` 里）：`radius` 默认 16，以做动作的实体为圆心；`camera` 里的字段与 §3.2 演出指令同名直通（amplitude/frequency/duration/decay/value/transition/pitch/yaw/roll/smooth/sync/x/y/z/target）；`action: path` 用 `id` 引用 cameraPaths 存档（缺档写日志告警，不影响其余事件）。
+- **表现相机事件**（直接写 `camera:`）：在客户端本地执行，只作用于做动作的玩家本人；写了 `radius` 时范围内的玩家也跟着动。适合出招手感类的小震屏。
 
 ## 5. 行为边界与已知限制
 

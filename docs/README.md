@@ -22,11 +22,12 @@ Lantern 是一套「Bukkit 服务端插件 + 玩家客户端模组」组合，�
 | [开始使用](getting-started/installation.md) | 安装、文件结构、全部命令与权限、聊天频道与聊天样式 |
 | [界面（uix）](ui/screens.md) | HUD / 弹出界面 / 原版界面叠加层，覆盖或摆放原版 HUD，自绘血量、进度条等状态控件 |
 | [世界内容](world/custom-blocks.md) | 自定义方块、生物自定义模型、世界图片（伤害数字、贴图与文字面片） |
-| [玩家装扮与动作](player/costumes.md) | 玩家外观、衣柜、翻滚闪避与连招、按武器换动作组 |
+| [玩家装扮](player/costumes.md) | 玩家外观、衣柜 |
+| [动画](animation/overview.md) | 动画图（状态机、混合、分层、按武器换剪辑）、动作（翻滚、连招、技能、伤害帧、无敌、死亡演出） |
 | [相机](camera/camera.md) | 越肩视角、演出指令（锁定 / 震屏 / FOV）、打点运镜 |
 | [交互](interaction/bind-and-input-lock.md) | 载体绑定、输入锁、按键绑定 |
 | [资源](assets/assets-and-icons.md) | 图片文字、物品图标、加密资源包与进服后台加载 |
-| [联动](integrations/mythic-mechanics.md) | MythicMobs 五个自定义机制（动画播控、molang 变量、相机、输入锁、载体绑定） |
+| [联动](integrations/mythic-mechanics.md) | MythicMobs 自定义机制（动作、剪辑、动画参数与触发器、相机、输入锁、载体绑定） |
 
 ## 常用入口
 

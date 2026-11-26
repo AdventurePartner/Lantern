@@ -15,9 +15,9 @@ angel_wings:
   display-name: "Angel Wings"
   geo: "geo/costume/angel_wings.geo.json"
   texture: "textures/costume/angel_wings.png"
-  animations:
-    file: "animations/costume/angel_wings.animation.json"
-    states:
+  animation:
+    library: "animations/costume/angel_wings.animation.json"
+    clips:
       idle: "animation.angel_wings.idle"
       walk: "animation.angel_wings.walk"
   scale: 1.0
@@ -43,9 +43,7 @@ angel_wings:
 | `display-name` | 外观显示名 |
 | `geo` | 模型文件位置，从 `assets/lantern/` 后面开始写 |
 | `texture` | 贴图位置；可以写资源包文件，也可以写图片网址 |
-| `animations.file` | 动画文件位置 |
-| `animations.states.idle` | 站立或空闲时播放的动画 |
-| `animations.states.walk` | 移动时播放的动画 |
+| `animation` | 动画绑定，见下文 |
 | `scale` | 外观整体大小 |
 | `offset.x` | 左右移动 |
 | `offset.y` | 上下移动 |
@@ -53,6 +51,25 @@ angel_wings:
 | `slot` | 外观放在哪个位置 |
 | `bone-sync` | 是否跟随玩家身体动作，通常保持 `true` |
 | `bone-mapping` | 模型里的部位名字；不需要特殊处理时保持默认 |
+| `host-driven` | 整替外观专用：替换玩家模型，由动画图驱动（见下文） |
+
+## 动画
+
+```yml
+animation:
+  graph: lantern:humanoid      # 用哪张动画图，不写默认 lantern:humanoid
+  library: "animations/player/knight.animation.json"
+  clips:                       # 剪辑键 -> 动画文件里的剪辑名
+    idle: 待机
+    walk: 行走
+    attack_right: 右砍
+```
+
+**整替外观**（`slot: full_body` + `host-driven: true`）替换整个玩家模型，由[动画图](../animation/graphs.md)驱动：走跑跳、拿弓举盾、头随视角、翻滚连招都在图里。用内置人形图时只要映射剪辑，可用的剪辑键见[内置人形图](../animation/humanoid.md)。要按武器换剪辑、加连招技能，写一张自己的图再把 `graph` 指向它。
+
+**贴身部件**（翅膀、尾巴等）跟随玩家身体，只认 `idle`、`walk`、`attack_right`（或 `attack`）、`hurt`、`death` 这几个剪辑键：站着播 `idle`，移动播 `walk`，挥手、受击、死亡时播对应剪辑。
+
+`player-default.costume` 指定的外观是所有玩家的默认整替外观，开箱就是 `lantern:humanoid` 加一套方块人动画。
 
 ## 可用位置
 
@@ -76,7 +93,7 @@ assets/lantern/textures/costume/angel_wings.png
 assets/lantern/animations/costume/angel_wings.animation.json
 ```
 
-`geo`、`texture`、`animations.file` 都是从 `assets/lantern/` 后面开始写。
+`geo`、`texture`、`animation.library` 都是从 `assets/lantern/` 后面开始写。
 
 ## 修改后生效
 
@@ -91,5 +108,7 @@ assets/lantern/animations/costume/angel_wings.animation.json
 | 外观不显示 | 外观名是否和服务器安排给玩家的名字一致 |
 | 外观位置不对 | 调整 `offset.x`、`offset.y`、`offset.z` |
 | 外观动作不跟随玩家 | `bone-sync` 是否为 `true`，模型里的部位名字是否和 `bone-mapping` 一致 |
+| 某个动作不播 | `animation.clips` 里有没有映射这个剪辑键，剪辑名和动画文件里的是否完全一致；`/lantern anim validate` 看有没有报错 |
+| 控制台说还在用旧的 `animations.states` 写法 | 改成上面的 `animation: {graph, library, clips}`，旧写法已不再支持 |
 | 外观太大或太小 | 调整 `scale` |
 | 衣柜里看不到某件外观 | 条目是否写在了 `costumes.yml` 顶层，`/lantern reload` 是否执行过 |

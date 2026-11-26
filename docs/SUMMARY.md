@@ -24,11 +24,18 @@
 * [生物模型](world/entity-models.md)
 * [世界图片](world/world-images.md)
 
-## 玩家装扮与动作
+## 玩家装扮
 
 * [玩家外观](player/costumes.md)
 * [衣柜](player/wardrobe.md)
-* [玩家动作](player/actions.md)
+
+## 动画
+
+* [动画系统概览](animation/overview.md)
+* [动画图](animation/graphs.md)
+* [动作](animation/actions.md)
+* [表达式与查询](animation/expressions.md)
+* [内置人形图](animation/humanoid.md)
 
 ## 相机
 

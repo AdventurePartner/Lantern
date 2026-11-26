@@ -12,7 +12,7 @@
 | `lantern.open` | `/lantern open` |
 | `lantern.uisend` | `/lantern uisend` |
 | `lantern.give` | `/lantern give` |
-| `lantern.anim` | `/lantern anim`、`/lantern var` |
+| `lantern.anim` | `/lantern anim` |
 | `lantern.skill` | `/lantern skill` |
 | `lantern.camera` | `/lantern cam`、`/lantern campath` |
 | `lantern.costume` | `/lantern costume` |
@@ -34,18 +34,23 @@
 | `/lantern give <方块名> [玩家] [数量]` | 给自己（或指定玩家）自定义方块物品，数量限制在 1 到 64 |
 | `/lantern wardrobe [玩家]` | 打开衣柜界面，玩家在里面自己挑外观（见[衣柜](../player/wardrobe.md)） |
 
-## 动画与变量
+## 动画
 
-`anim`、`var` 都作用于**执行者 8 格内最近的、已命名（有自定义名）的生物**——和生物模型的匹配方式一致。控制台不能用这两条，请走 MythicMobs 机制或其他插件 API。
+`<目标>` 写 `self`（自己）、`near`（执行者 8 格内最近的已命名生物）或玩家名。控制台只能写玩家名。
 
 | 命令 | 效果 |
 |---|---|
-| `/lantern anim play <动画名> [过渡tick] [loop\|once] [速度]` | 播放动画；过渡默认 5 tick，默认循环，`once` 播一遍，速度默认 1.0 |
-| `/lantern anim stop <动画名> [过渡tick]` | 停止动画 |
-| `/lantern anim pause <动画名>` | 暂停，冻结时间轴 |
-| `/lantern anim resume <动画名>` | 恢复暂停的动画 |
-| `/lantern anim seek <动画名> <秒数>` | 跳转时间轴；loop 取模、once 钳制在时长内 |
-| `/lantern var <键名> <值\|del>` | 设置 / 删除附近实体的 molang 变量，值可以是数字或 molang 表达式 |
+| `/lantern anim action <目标> <动作> [段]` | 让目标播一个[动作](../animation/actions.md)（含伤害帧、无敌等窗口），可指定从第几段开始 |
+| `/lantern anim clip <目标> <剪辑> [动画库] [loop\|once]` | 直接播一段剪辑；不写动画库时用目标当前剪辑集的库，默认播一遍 |
+| `/lantern anim stop <目标> [动作]` | 停止某个动作，不写就停止全部 |
+| `/lantern anim pause <目标>` | 暂停目标进行中的动作 |
+| `/lantern anim resume <目标>` | 恢复 |
+| `/lantern anim seek <目标> <秒数>` | 跳转动作时间轴 |
+| `/lantern anim param <目标> <参数> <值\|clear>` | 设置[服务端动画参数](../animation/graphs.md#服务端参数)，`clear` 清除 |
+| `/lantern anim trigger <目标> <触发器>` | 给目标发一个动画[触发器](../animation/graphs.md#触发器) |
+| `/lantern anim info <目标>` | 查看目标用的图、进行中的动作、无敌与压制状态 |
+| `/lantern anim validate` | 列出动画定义的全部错误与警告（带文件和行号） |
+| `/lantern anim debug [on\|off] [玩家]` | 开关该玩家客户端的动画调试叠层 |
 | `/lantern skill <玩家> <技能名>` | 对玩家施放 MythicMobs 技能（需装 MythicMobs） |
 
 ## 相机
