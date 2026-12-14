@@ -75,6 +75,7 @@ images:
 | `texture` | `texture` 型必填，贴图位置，从 `assets/lantern/` 后面开始写，或填 `http(s)://` 直链 |
 | `text` | `text` 型必填，文字内容 |
 | `color` | `text` 型的文字颜色，`#RRGGBB` 或 `#AARRGGBB`，默认白色 |
+| `shadow` | `text` 型是否画字体投影，默认 `true` |
 | `size` | 尺寸，单位格。`texture` 型是面片边长（默认 1.0），`text` 型是字符行高（默认 0.4） |
 | `scale` | 附加缩放，最终尺寸 = size 乘 scale 再乘动画 scale，默认 1.0 |
 | `offset` | 相对绑定点的基础偏移 `[x, y, z]` |

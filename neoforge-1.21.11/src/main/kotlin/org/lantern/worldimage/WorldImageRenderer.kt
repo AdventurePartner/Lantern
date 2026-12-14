@@ -7,6 +7,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.renderer.MultiBufferSource
 import net.minecraft.client.renderer.rendertype.RenderTypes
+import net.minecraft.network.chat.FormattedText
 import net.minecraft.resources.Identifier
 import net.minecraft.util.Util
 import net.minecraft.world.entity.Entity
@@ -17,6 +18,7 @@ import org.lantern.Lantern
 import org.lantern.core.image.ImageAnims
 import org.lantern.core.image.ImagePose
 import org.lantern.internal.asset.LanternAssets
+import org.lantern.internal.handler.ResourceHandler
 import org.lantern.internal.handler.TextureHandler
 import org.lantern.platform.IdentifierBridge
 
@@ -171,7 +173,7 @@ object WorldImageRenderer {
      * 原版字体文字：drawInBatch 复用文字批处理（支持投影/穿墙模式）。
      * 矩阵与原版名牌同构（rotate(朝向) + scale(s, -s, s)）：局部 y 翻转适配字体
      * 向下增长的坐标、z 保持正向让正文落在投影前方（原版名牌同款投影层次）；
-     * 字符行高 9px 映射为 size 格，水平按 font.width 居中
+     * 字符行高 9px 映射为 size 格，水平按含字符图标占位宽的实际宽度居中
      */
     private fun drawText(
         baseMatrix: Matrix4f,
@@ -190,7 +192,7 @@ object WorldImageRenderer {
             .translate(centerX, centerY, centerZ)
             .rotate(rotation)
             .scale(textScale, -textScale, textScale)
-        val width = font.width(spec.text).toFloat()
+        val width = ResourceHandler.getAdjustedWidth(font, FormattedText.of(spec.text)).toFloat()
         // 动画 alpha 与 #AARRGGBB 自带 alpha 相乘：颜色高 8 位参与淡出而不是被覆盖
         val colorAlpha = alpha * ((spec.color ushr 24) / 255.0)
         val color = ((colorAlpha * 255).toInt() shl 24) or (spec.color and 0x00FFFFFF)
@@ -199,7 +201,7 @@ object WorldImageRenderer {
             -width / 2.0f,
             -4.5f,
             color,
-            true,
+            spec.shadow,
             matrix,
             buffers,
             if (spec.seeThrough) Font.DisplayMode.SEE_THROUGH else Font.DisplayMode.NORMAL,

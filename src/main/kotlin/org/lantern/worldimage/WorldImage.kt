@@ -40,7 +40,9 @@ class WorldImageSpec(
     val rotPitch: Double,
     val facing: ImageFacing,
     val firstPersonVisible: Boolean,
-    val seeThrough: Boolean
+    val seeThrough: Boolean,
+    /** TEXT 型是否画字体投影；拿字符图标拼的美术字一般要关掉 */
+    val shadow: Boolean
 )
 
 /**
@@ -130,7 +132,8 @@ object WorldImageCodec {
             facing = facing,
             firstPersonVisible = primitive(obj, "first-person")?.toBooleanStrictOrNull()
                 ?: base?.firstPersonVisible ?: true,
-            seeThrough = primitive(obj, "see-through")?.toBooleanStrictOrNull() ?: base?.seeThrough ?: false
+            seeThrough = primitive(obj, "see-through")?.toBooleanStrictOrNull() ?: base?.seeThrough ?: false,
+            shadow = primitive(obj, "shadow")?.toBooleanStrictOrNull() ?: base?.shadow ?: true
         )
     }
 
