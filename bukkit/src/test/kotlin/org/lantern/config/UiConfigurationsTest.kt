@@ -121,6 +121,41 @@ class UiConfigurationsTest {
         assertNull(UiConfigurations.resolveScriptFile(root, "C:/Windows/evil.js"))
     }
 
+    @Test
+    fun `action outside button and on-change outside input are warned but still sent`() {
+        val warnings = mutableListOf<String>()
+
+        val root = parseYaml(
+            """
+            id: zcd_skin
+            screen-type: overlay
+            root:
+              type: panel
+              action: "close"
+              children:
+                - type: image
+                  id: btn1
+                  texture: "lantern:textures/ui/gui/chuansong.png"
+                  action: "script:btn1"
+                - type: button
+                  id: ok
+                  action: "close"
+                - type: input
+                  on-change: "command:say hi"
+                - type: text
+                  on-change: "command:say hi"
+            """.trimIndent(),
+            warnings
+        ).getAsJsonObject("root")
+
+        assertEquals(3, warnings.size)
+        assertTrue(warnings[0].contains("panel 节点") && warnings[0].contains("action"))
+        assertTrue(warnings[1].contains("image 节点（id: btn1）") && warnings[1].contains("type: button"))
+        assertTrue(warnings[2].contains("text 节点") && warnings[2].contains("on-change"))
+        // 下发内容不变
+        assertEquals("script:btn1", root.getAsJsonArray("children")[0].asJsonObject.get("action").asString)
+    }
+
     private fun parseYaml(text: String, warnings: MutableList<String>): JsonObject {
         val config = YamlConfiguration.loadConfiguration(StringReader(text))
         return UiConfigurations.parseScreen(config) { warnings.add(it) }

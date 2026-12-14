@@ -111,7 +111,7 @@ object UiConfigurations {
         screen.add("styles", stylesObj)
 
         // parse root component tree
-        config.getConfigurationSection("root")?.let { screen.add("root", parseNode(it)) }
+        config.getConfigurationSection("root")?.let { screen.add("root", parseNode(it, screenId, warn)) }
         parseScripts(screenId, config.get("script"), warn)?.let { screen.add("scripts", it) }
         return screen
     }
@@ -165,9 +165,11 @@ object UiConfigurations {
         return file.takeIf { it.isFile }
     }
 
-    private fun parseNode(section: org.bukkit.configuration.ConfigurationSection): JsonObject {
+    private fun parseNode(section: org.bukkit.configuration.ConfigurationSection, screenId: String, warn: (String) -> Unit): JsonObject {
         val node = JsonObject()
-        node.addProperty("type", section.getString("type") ?: "panel")
+        val type = section.getString("type") ?: "panel"
+        node.addProperty("type", type)
+        checkClickKeys(screenId, type, section.getString("id"), section.contains("action"), section.contains("on-change"), warn)
 
         section.getString("id")?.let { node.addProperty("id", it) }
         textValue(section.get("text"))?.let { node.addProperty("text", it) }
@@ -193,7 +195,7 @@ object UiConfigurations {
         if (!childrenList.isNullOrEmpty()) {
             val childrenArray = JsonArray()
             childrenList.filterIsInstance<Map<*, *>>().forEach { map ->
-                childrenArray.add(parseNodeFromMap(map))
+                childrenArray.add(parseNodeFromMap(map, screenId, warn))
             }
             node.add("children", childrenArray)
         }
@@ -201,9 +203,11 @@ object UiConfigurations {
     }
 
     /** Parse a node directly from a raw YAML map (used for list-based children). */
-    private fun parseNodeFromMap(map: Map<*, *>): JsonObject {
+    private fun parseNodeFromMap(map: Map<*, *>, screenId: String, warn: (String) -> Unit): JsonObject {
         val node = JsonObject()
-        node.addProperty("type", map["type"]?.toString() ?: "panel")
+        val type = map["type"]?.toString() ?: "panel"
+        node.addProperty("type", type)
+        checkClickKeys(screenId, type, map["id"]?.toString(), map.containsKey("action"), map.containsKey("on-change"), warn)
 
         map["id"]?.toString()?.let { node.addProperty("id", it) }
         textValue(map["text"])?.let { node.addProperty("text", it) }
@@ -225,11 +229,29 @@ object UiConfigurations {
         @Suppress("UNCHECKED_CAST")
         (map["children"] as? List<*>)?.filterIsInstance<Map<*, *>>()?.takeIf { it.isNotEmpty() }?.let { children ->
             val childrenArray = JsonArray()
-            children.forEach { childMap -> childrenArray.add(parseNodeFromMap(childMap)) }
+            children.forEach { childMap -> childrenArray.add(parseNodeFromMap(childMap, screenId, warn)) }
             node.add("children", childrenArray)
         }
 
         return node
+    }
+
+    /** 客户端只有 button 执行 `action`、只有 input 执行 `on-change`，写在别的节点上会被直接忽略，加载时提示 */
+    private fun checkClickKeys(
+        screenId: String,
+        type: String,
+        id: String?,
+        hasAction: Boolean,
+        hasOnChange: Boolean,
+        warn: (String) -> Unit
+    ) {
+        val node = if (id.isNullOrEmpty()) "$type 节点" else "$type 节点（id: $id）"
+        if (hasAction && type != "button") {
+            warn("界面 '$screenId' 的 $node 写了 action，只有 button 会执行；贴图按钮写成 type: button、text: \"\" 加 style.background: url(...)")
+        }
+        if (hasOnChange && type != "input") {
+            warn("界面 '$screenId' 的 $node 写了 on-change，只有 input 会执行")
+        }
     }
 
     /**

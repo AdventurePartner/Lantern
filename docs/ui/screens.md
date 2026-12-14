@@ -156,6 +156,8 @@ root:
 
 overlay 的 z 轴层次：原版面板背景（`cancel-vanilla-bg: true` 可取消，仅容器界面）→ `index < 0` 的 overlay（背景层，画在物品/槽位之下）→ 原版标题文字（`cancel-vanilla-labels: true` 可取消，仅容器界面）→ 游戏物品/槽位渲染 → `index >= 0` 的 overlay（顶层，默认 0）。同层内按 index 升序绘制。
 
+背景层只负责画，不响应点击：按钮、脚本的 `on('click', ...)` 都要放在 `index >= 0` 的 overlay 里才点得到。整个界面都自己画时（`cancel-vanilla-bg` + `hide-vanilla-slots`），直接用 `index: 0` 即可。
+
 原版标题文字的位置跟着原版面板走，不跟 overlay：自绘的面板比原版大或槽位挪过位置时，标题会落在奇怪的地方（面板上方、格子中间）。这时写 `cancel-vanilla-labels: true`，需要标题就用 `text` 节点自己画。
 
 在生存背包等容器界面上，`slot` 节点可以**移动原版槽位**的位置，见[背包格子与快捷栏](slots.md#容器-overlay移动原版槽位)。

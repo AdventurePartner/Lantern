@@ -141,6 +141,24 @@
 
 按钮文字也可以用 `|` 或列表写成多行，多行文字在按钮里上下、左右居中。按钮不会按宽度自动折行，记得把 `height` 调够。
 
+`action` 只有按钮会执行。写在图片、文字、面板等其它节点上不会生效，服务端加载时会在后台打一条警告。
+
+### 贴图按钮
+
+想点一张图片，就把它做成按钮：`text` 留空，图片写进 `background`：
+
+```yml
+- type: button
+  text: ""
+  action: "script:teleport"
+  style:
+    x: 80
+    y: 38
+    width: 48
+    height: 51
+    background: "url(lantern:textures/ui/gui/chuansong.png)"
+```
+
 ## 图片 `image`
 
 显示资源包里的图片，也可以填写网址图片。
@@ -160,6 +178,8 @@
 ```yml
 texture: "https://example.com/icon.png"
 ```
+
+图片只负责显示，不执行 `action`。要让图片能点，用上面的[贴图按钮](#贴图按钮)，或者在[界面脚本](scripting.md#组件事件)里给它写 `id` 再 `on('click', ...)`。
 
 ## 输入框 `input`
 
