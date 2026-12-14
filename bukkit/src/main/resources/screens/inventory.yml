@@ -22,7 +22,8 @@
 # 槽位重定位：容器界面 overlay 里的 slot 节点是"位置声明"——
 # 把原版槽位移动到指定位置（容器锚定坐标），点击/拖拽/shift/tooltip 原位全效。
 # 生存背包下标：0 合成结果、1-4 合成格、5-8 盔甲、9-35 主背包、36-44 快捷栏、45 副手。
-# visible: false 可隐藏槽位（如不想显示合成格）。示例：
+# visible: false 可隐藏槽位（如不想显示合成格）；界面写 hide-vanilla-slots: true
+# 则只留 slot 节点声明过的槽位，其余全部隐藏。示例：
 #   - type: slot
 #     source: "slot_36"
 #     style: { x: 20, y: 20 }

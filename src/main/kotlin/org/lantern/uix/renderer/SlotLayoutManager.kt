@@ -16,6 +16,7 @@ import java.util.WeakHashMap
  * 把 source 指向的原版槽位（`slot_N` 是菜单第 N 格，`hotbar_N` 等按玩家背包定位）
  * 移动到节点布局位置（容器锚定坐标系，支持嵌套 panel 偏移累加）。
  * 原版的渲染、点击命中、拖拽、shift 快移、tooltip 全部实时读取 Slot.x/y，移动后原位逻辑自动跟随。
+ * 命中的 overlay 写了 `hide-vanilla-slots` 时，没被声明的槽位（含玩家背包）全部移出屏幕。
  *
  * 每帧幂等应用：先把已触碰 menu 的全部槽位恢复原始坐标，再按声明写入——
  * 配置热更新（坐标变更/节点删除）在下一帧即时生效；[resetAll] 供配置整体重载时调用。
@@ -33,10 +34,18 @@ object SlotLayoutManager {
         matches: List<OverlayMatch>
     ) {
         if (panel == null) return
-        if (matches.none { SlotWidgetImpl.containsSlot(it.rootWidget) }) return
+        val hideUndeclared = matches.any { it.hideVanillaSlots }
+        if (!hideUndeclared && matches.none { SlotWidgetImpl.containsSlot(it.rootWidget) }) return
         val menu = container.menu
 
         restore(menu)
+        if (hideUndeclared) {
+            for (slot in menu.slots) {
+                val bridge = slot as? SlotMutableBridge ?: continue
+                bridge.`lantern$setSlotX`(HIDDEN)
+                bridge.`lantern$setSlotY`(HIDDEN)
+            }
+        }
 
         for (match in matches) {
             if (!SlotWidgetImpl.containsSlot(match.rootWidget)) continue

@@ -49,6 +49,24 @@ slot 节点映射玩家背包的一个格子，三种界面都能用，不需要
 
 - `visible: false` 可把槽位隐藏（移出屏幕，物品逻辑仍在，Shift 仍可移入）。
 - width/height 仅影响布局占位，槽位本身固定 16x16（+1px 点击容差）。
+- 没写 `slot` 节点的槽位留在原版位置。界面写 `hide-vanilla-slots: true` 后，没声明的槽位（包括玩家背包）全部隐藏，效果同 `visible: false`，只需写出要显示的格子：
+
+```yml
+id: menu_skin
+screen-type: overlay
+match-title: "主菜单"
+index: -100
+cancel-vanilla-bg: true
+cancel-vanilla-labels: true
+hide-vanilla-slots: true
+root:
+  type: panel
+  style: { position: absolute, anchor: center, width: 338, height: 152, background: "url(lantern:textures/ui/menu.png)" }
+  children:
+    - type: slot
+      source: "slot_10"     # 菜单的第 11 格
+      style: { x: 96, y: 55, width: 16, height: 16 }
+```
 
 ### HUD：背包镜像
 

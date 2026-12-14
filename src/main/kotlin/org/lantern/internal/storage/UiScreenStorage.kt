@@ -33,20 +33,23 @@ data class UiScreenEntry(
     val cancelVanillaBg: Boolean = false,
     val hideVanilla: Set<VanillaHudElement> = emptySet(),
     val showInChat: Boolean = false,
-    val cancelVanillaLabels: Boolean = false
+    val cancelVanillaLabels: Boolean = false,
+    val hideVanillaSlots: Boolean = false
 )
 
 /**
  * 一条命中的 overlay 及其定位模式。
  * [containerAnchored] 为 true 时布局原点平移到容器面板左上角
  * （AbstractContainerScreen 的 leftPos/topPos），y 取负值即可放到面板上方。
+ * [hideVanillaSlots] 为 true 时没被 slot 节点声明的原版槽位全部隐藏（[org.lantern.uix.renderer.SlotLayoutManager]）。
  */
 data class OverlayMatch(
     val rootWidget: IWidget,
     val containerAnchored: Boolean,
     val index: Int = 0,
     val cancelVanillaBg: Boolean = false,
-    val cancelVanillaLabels: Boolean = false
+    val cancelVanillaLabels: Boolean = false,
+    val hideVanillaSlots: Boolean = false
 )
 
 /**
@@ -76,10 +79,12 @@ object UiScreenStorage {
         cancelVanillaBg: Boolean = false,
         hideVanilla: Set<VanillaHudElement> = emptySet(),
         showInChat: Boolean = false,
-        cancelVanillaLabels: Boolean = false
+        cancelVanillaLabels: Boolean = false,
+        hideVanillaSlots: Boolean = false
     ) {
         screens[id] = UiScreenEntry(
-            rootWidget, type, matchTitle, matchScreen, index, cancelVanillaBg, hideVanilla, showInChat, cancelVanillaLabels
+            rootWidget, type, matchTitle, matchScreen, index, cancelVanillaBg, hideVanilla, showInChat,
+            cancelVanillaLabels, hideVanillaSlots
         )
         rebuildCache()
     }
@@ -145,7 +150,8 @@ object UiScreenStorage {
                         containerAnchored = entry.matchScreen != null,
                         index = entry.index,
                         cancelVanillaBg = entry.cancelVanillaBg,
-                        cancelVanillaLabels = entry.cancelVanillaLabels
+                        cancelVanillaLabels = entry.cancelVanillaLabels,
+                        hideVanillaSlots = entry.hideVanillaSlots
                     )
                 } else {
                     null

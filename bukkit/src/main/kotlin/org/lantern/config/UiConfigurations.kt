@@ -89,6 +89,8 @@ object UiConfigurations {
         if (config.getBoolean("cancel-vanilla-bg", false)) screen.addProperty("cancel-vanilla-bg", true)
         // 不画原版容器的标签文字（界面标题、「物品栏」）；与 cancel-vanilla-bg 互相独立
         if (config.getBoolean("cancel-vanilla-labels", false)) screen.addProperty("cancel-vanilla-labels", true)
+        // 容器 overlay 只显示 slot 节点声明过的原版槽位，其余（含玩家背包）全部隐藏
+        if (config.getBoolean("hide-vanilla-slots", false)) screen.addProperty("hide-vanilla-slots", true)
         // HUD 顶层在聊天栏打开时照常显示并接收鼠标（默认任何界面打开时隐藏）
         if (config.getBoolean("show-in-chat", false)) screen.addProperty("show-in-chat", true)
         // 隐藏原版 HUD 元素（hotbar/health/...，all=全部）；接受列表或单个字符串

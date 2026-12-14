@@ -70,6 +70,7 @@ object UiParser {
             val index = screenObj.get("index")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0
             val cancelVanillaBg = screenObj.get("cancel-vanilla-bg")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false
             val cancelVanillaLabels = screenObj.get("cancel-vanilla-labels")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false
+            val hideVanillaSlots = screenObj.get("hide-vanilla-slots")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false
             val hideVanilla = parseHideVanilla(id, screenObj.get("hide-vanilla"))
             val showInChat = screenObj.get("show-in-chat")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false
             val styleSheet = screenObj.getAsJsonObject("styles")
@@ -78,7 +79,7 @@ object UiParser {
             val rootWidget = parseNode(rootObj, styleSheet)
             UiScreenStorage.put(
                 id, rootWidget, screenType, matchTitle, matchScreen, index,
-                cancelVanillaBg, hideVanilla, showInChat, cancelVanillaLabels
+                cancelVanillaBg, hideVanilla, showInChat, cancelVanillaLabels, hideVanillaSlots
             )
             styleSheets[id] = styleSheet
             parseScripts(screenObj.get("scripts")).takeIf { it.isNotEmpty() }?.let { scripts[id] = it }

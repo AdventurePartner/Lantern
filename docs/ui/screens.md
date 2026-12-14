@@ -42,6 +42,7 @@ root:
 | `hide-vanilla` | 只给 `hud` 用，要隐藏的原版 HUD 元素列表，如 `[hotbar, health]`；只想挪位置用 [`type: vanilla`](vanilla-hud.md#摆放原版元素-type-vanilla) 节点 |
 | `cancel-vanilla-bg` | 只给容器 `overlay` 用，`true` 时不画原版面板背景 |
 | `cancel-vanilla-labels` | 只给容器 `overlay` 用，`true` 时不画原版面板上的标题文字（界面标题、「物品栏」、背包的「合成」等）；和 `cancel-vanilla-bg` 互不影响，自绘背景时通常两个都写 |
+| `hide-vanilla-slots` | 只给容器 `overlay` 用，`true` 时原版槽位（含玩家背包）只留 `slot` 节点声明过的，其余全部隐藏，见[容器 overlay：移动原版槽位](slots.md#容器-overlay移动原版槽位) |
 | `placeholders` | 要使用的变量插件文字，例如 `%player_name%` |
 | `update-interval` | 变量刷新间隔，单位是毫秒；不填时是 2000 |
 | `styles` | 复用外观，避免一段颜色和尺寸反复写，见[复用外观](styling.md#复用外观) |
@@ -158,3 +159,6 @@ overlay 的 z 轴层次：原版面板背景（`cancel-vanilla-bg: true` 可取�
 原版标题文字的位置跟着原版面板走，不跟 overlay：自绘的面板比原版大或槽位挪过位置时，标题会落在奇怪的地方（面板上方、格子中间）。这时写 `cancel-vanilla-labels: true`，需要标题就用 `text` 节点自己画。
 
 在生存背包等容器界面上，`slot` 节点可以**移动原版槽位**的位置，见[背包格子与快捷栏](slots.md#容器-overlay移动原版槽位)。
+
+`cancel-vanilla-bg` 只去掉原版面板贴图（连同贴图上画的灰色格子），槽位里的物品和鼠标悬停高亮照常画在原位。
+自绘整个界面、只想保留自己摆的格子时写 `hide-vanilla-slots: true`，再用 `slot` 节点把要用的槽位摆到位置上。
