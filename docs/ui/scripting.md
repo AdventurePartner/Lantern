@@ -175,10 +175,39 @@ list.append(row);
 | `组件.remove()` | 从界面上删掉 |
 | `parent.clear()` | 删掉全部子组件 |
 | `组件.find('id')` | 在它里面找组件 |
-| `组件.click()` | 模拟点一下 |
+| `组件.click()` | 模拟点一下：触发它的 `click` 回调和按钮的 `action`，不会点到槽位（点槽位用 `ui.clickSlot`） |
 | `输入框.focus()`、`blur()` | 让输入框开始、结束输入 |
 
 动态添加的 `vanilla` 节点不会摆放原版 HUD 元素，这类节点请写在 YAML 里。
+
+## 点击槽位
+
+`ui.clickSlot(槽位, 操作)` 替玩家点一下当前界面里的格子，服务端收到的和玩家亲手点的一样。常见用法是给服务端的箱子菜单贴 overlay 皮肤，用自己画的按钮去点菜单里的格子：
+
+```js
+ui.find('btn1').on('click', (e) => {
+  ui.clickSlot('slot_10');   // 左键点菜单第 11 格
+  e.consume();
+});
+```
+
+槽位的写法和 slot 节点的 `source` 一样：`'slot_10'`（或数字 `10`）是当前菜单第 N 格，箱子界面里就是箱子的格子；`'hotbar_0'`、`'inventory_5'`、`'offhand'`、`'armor_head'` 按玩家背包定位。也可以直接传 slot 组件：`ui.clickSlot(ui.find('mySlot'))`。
+
+操作不写时是左键：
+
+| 操作 | 相当于 |
+|---|---|
+| `'left'` | 左键 |
+| `'right'` | 右键 |
+| `'shift'` | Shift + 左键，快速移动 |
+| `'double'` | 双击，手上拿着物品时把同类物品收到手上 |
+| `'drop'`、`'drop_all'` | 按 Q 丢一个、Ctrl + Q 丢一组 |
+| `'hotbar_0'` ~ `'hotbar_8'` | 按数字键 1~9，和快捷栏那一格交换 |
+| `'offhand'` | 按 F，和副手交换 |
+
+- 返回 `true` 表示点了；界面没打开、当前菜单里没有这一格、旁观模式时返回 `false`，什么也不做。
+- 只有 gui 和 overlay 界面的脚本能用：overlay 点的是它贴着的原版容器界面（箱子、熔炉、背包……，创造模式物品栏除外），gui 点的是玩家背包。
+- 每秒最多 20 次，超过会报错。
 
 ## 定时器
 

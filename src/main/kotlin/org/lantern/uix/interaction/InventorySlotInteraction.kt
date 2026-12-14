@@ -3,6 +3,7 @@ package org.lantern.uix.interaction
 import net.minecraft.ChatFormatting
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket
 import net.minecraft.world.inventory.AbstractContainerMenu
 import net.minecraft.world.inventory.ClickType
@@ -244,6 +245,25 @@ object InventorySlotInteraction {
     }
 
     /**
+     * 脚本 `ui.clickSlot`：在当前界面里点一下 [resolve] 找到的格子。GuiCanvas 点玩家背包菜单（拖拽分配进行中不点），
+     * 原版容器界面点它正在显示的菜单（创造模式物品栏的菜单不是 containerMenu，不点）。返回是否发出了点击。
+     */
+    fun scriptClick(resolve: (AbstractContainerMenu) -> Slot?, button: Int, type: ClickType): Boolean {
+        val mc = Minecraft.getInstance()
+        val player = mc.player ?: return false
+        if (player.isSpectator) return false
+        val screen = mc.screen
+        val menu: AbstractContainerMenu = when {
+            screen is GuiCanvas -> menu()?.takeIf { !quickCrafting } ?: return false
+            screen is AbstractContainerScreen<*> && screen.menu === player.containerMenu -> screen.menu
+            else -> return false
+        }
+        val slot = resolve(menu) ?: return false
+        click(menu, slot, button, type)
+        return true
+    }
+
+    /**
      * GuiCanvas.removed 时调用。交互过且当前仍是背包菜单才通知服务端关闭，让它把手上和合成格里的物品放回背包；
      * 不能用 closeContainer()，它会在 setScreen 过程中再次 setScreen。
      */
@@ -302,13 +322,14 @@ object InventorySlotInteraction {
         quickCraftSlots.clear()
     }
 
-    private fun click(menu: InventoryMenu, slot: Slot, button: Int, type: ClickType) =
+    private fun click(menu: AbstractContainerMenu, slot: Slot, button: Int, type: ClickType) =
         send(menu, slot.index, button, type)
 
-    private fun send(menu: InventoryMenu, slotId: Int, button: Int, type: ClickType) {
+    private fun send(menu: AbstractContainerMenu, slotId: Int, button: Int, type: ClickType) {
         val mc = Minecraft.getInstance()
         val player = mc.player ?: return
-        interacted = true
+        // 只有 GuiCanvas 需要在关闭时补发关闭包；原版容器界面关闭时自己会发
+        if (mc.screen is GuiCanvas) interacted = true
         mc.gameMode?.handleInventoryMouseClick(menu.containerId, slotId, button, type, player)
     }
 }

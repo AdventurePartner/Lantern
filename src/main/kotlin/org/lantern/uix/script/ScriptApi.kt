@@ -1,15 +1,22 @@
 package org.lantern.uix.script
 
 import net.minecraft.client.Minecraft
+import net.minecraft.world.inventory.AbstractContainerMenu
+import net.minecraft.world.inventory.ClickType
+import net.minecraft.world.inventory.Slot
 import org.lantern.Lantern
 import org.lantern.core.protocol.LanternProtocol
 import org.lantern.internal.action.UiActionHandler
 import org.lantern.internal.network.NetworkParser
 import org.lantern.internal.parser.UiParser
 import org.lantern.internal.placeholder.PlaceholderStore
+import org.lantern.internal.storage.ScreenType
 import org.lantern.internal.storage.UiScreenStorage
 import org.lantern.uix.hud.HudStat
+import org.lantern.uix.interaction.InventorySlotInteraction
 import org.lantern.uix.widget.IWidget
+import org.lantern.uix.widget.slot.SlotTarget
+import org.lantern.uix.widget.slot.SlotWidgetImpl
 import org.mozilla.javascript.Context
 import org.mozilla.javascript.Function
 import org.mozilla.javascript.LambdaFunction
@@ -27,7 +34,22 @@ internal object ScriptApi {
     /** 每个界面 `ui.create` 最多建这么多组件（含子组件） */
     private const val MAX_CREATED_WIDGETS = 4096
 
+    /** `ui.clickSlot` 每秒最多发这么多次点击，够一键存入这类批量操作，挡住写错的循环刷包 */
+    private const val CLICK_SLOT_RATE_LIMIT = 20
+
     private val SCREEN_EVENTS = setOf("open", "close", "tick", "placeholders")
+
+    /** `ui.clickSlot` 的操作 → (button, ClickType)，与原版容器界面里同一操作发出的点击一致 */
+    private val SLOT_CLICKS: Map<String, Pair<Int, ClickType>> = HashMap<String, Pair<Int, ClickType>>().apply {
+        put("left", 0 to ClickType.PICKUP)
+        put("right", 1 to ClickType.PICKUP)
+        put("shift", 0 to ClickType.QUICK_MOVE)
+        put("double", 0 to ClickType.PICKUP_ALL)
+        put("drop", 0 to ClickType.THROW)
+        put("drop_all", 1 to ClickType.THROW)
+        for (i in 0..8) put("hotbar_$i", i to ClickType.SWAP)
+        put("offhand", 40 to ClickType.SWAP)
+    }
 
     fun install(script: ScreenScript) {
         ScriptEngine.withContext(ScriptEngine.LOAD_BUDGET_MS) { _ ->
@@ -83,6 +105,18 @@ internal object ScriptApi {
             Minecraft.getInstance().player?.connection?.sendCommand(command)
             Undefined.instance
         }
+        // 界面没打开、格子不在当前菜单里时返回 false
+        method("clickSlot", 2) { _, args ->
+            if (script.type == ScreenType.HUD) throw Context.reportRuntimeError("只有 gui / overlay 界面的脚本能点击槽位")
+            val resolve = slotResolver(args.getOrNull(0))
+            val (button, type) = slotClick(args.getOrNull(1))
+            if (!script.active) {
+                false
+            } else {
+                ScriptRuntime.checkRate("ui.clickSlot", CLICK_SLOT_RATE_LIMIT)
+                InventorySlotInteraction.scriptClick(resolve, button, type)
+            }
+        }
         method("create", 1) { cx, args ->
             val spec = ScriptEngine.toJson(cx, script.scope, args.getOrNull(0))
             if (!spec.isJsonObject) throw Context.reportRuntimeError("ui.create 的参数必须是对象，写法同 YAML 节点")
@@ -119,6 +153,28 @@ internal object ScriptApi {
 
     private fun count(widget: IWidget): Int =
         1 + widget.getChildren().sumOf { child -> if (child is IWidget) count(child) else 0 }
+
+    /** `ui.clickSlot` 的槽位：slot 组件，或写法同 slot 节点 `source` 的字符串 / 数字 */
+    private fun slotResolver(value: Any?): (AbstractContainerMenu) -> Slot? {
+        if (value is WidgetHandle) {
+            val slot = value.widget as? SlotWidgetImpl ?: throw Context.reportRuntimeError("ui.clickSlot 只能点 slot 组件")
+            return slot::resolve
+        }
+        if (value == null || Undefined.isUndefined(value)) throw Context.reportRuntimeError("缺少第 1 个参数")
+        val source = Context.toString(value)
+        val target = SlotTarget.parse(source)
+            ?: throw Context.reportRuntimeError("无法识别的槽位 '$source'，写法同 slot 节点的 source，如 slot_10、hotbar_0")
+        return target::resolve
+    }
+
+    /** `ui.clickSlot` 的操作，不写时左键 */
+    private fun slotClick(value: Any?): Pair<Int, ClickType> {
+        if (value == null || Undefined.isUndefined(value)) return SLOT_CLICKS.getValue("left")
+        val action = Context.toString(value).lowercase()
+        return SLOT_CLICKS[action] ?: throw Context.reportRuntimeError(
+            "未知的槽位操作 '$action'，可用: left, right, shift, double, drop, drop_all, hotbar_0..hotbar_8, offhand"
+        )
+    }
 
     // endregion
 

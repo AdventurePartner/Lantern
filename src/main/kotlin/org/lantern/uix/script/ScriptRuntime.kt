@@ -244,16 +244,16 @@ object ScriptRuntime {
         timers.removeAll { it.id == id && it.script === script }
     }
 
-    /** `ui.command` 与 `server.send` 共用的频率限制：每种每秒最多 [RATE_LIMIT] 次 */
-    internal fun checkRate(kind: String) {
+    /** 会发包的 API（`ui.command`、`server.send`、`ui.clickSlot`）的频率限制：每种每秒最多 [limit] 次 */
+    internal fun checkRate(kind: String, limit: Int = RATE_LIMIT) {
         val now = System.currentTimeMillis()
         val window = rateWindows.getOrPut(kind) { longArrayOf(now, 0L) }
         if (now - window[0] > RATE_WINDOW_MS) {
             window[0] = now
             window[1] = 0L
         }
-        if (++window[1] > RATE_LIMIT) {
-            throw org.mozilla.javascript.Context.reportRuntimeError("$kind 调用过于频繁（每秒最多 $RATE_LIMIT 次）")
+        if (++window[1] > limit) {
+            throw org.mozilla.javascript.Context.reportRuntimeError("$kind 调用过于频繁（每秒最多 $limit 次）")
         }
     }
 
