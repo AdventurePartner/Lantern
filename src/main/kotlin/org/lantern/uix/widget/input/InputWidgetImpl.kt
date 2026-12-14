@@ -1,6 +1,7 @@
 package org.lantern.uix.widget.input
 
 import net.minecraft.client.gui.GuiGraphics
+import org.lantern.uix.event.MouseEvent
 import org.lantern.uix.input.FocusManager
 import org.lantern.uix.widget.BaseWidget
 
@@ -20,11 +21,11 @@ class InputWidgetImpl(
     private val inputHandlers = mutableListOf<(String) -> Unit>()
     private val submitHandlers = mutableListOf<(String) -> Unit>()
 
-    init {
-        onClick { event ->
-            FocusManager.focus(this)
-            event.consume()
-        }
+    /** 先获得焦点再跑挂上来的 click 处理器（界面脚本等），最后拦下这次点击 */
+    override fun dispatchClick(event: MouseEvent) {
+        FocusManager.focus(this)
+        super.dispatchClick(event)
+        event.consume()
     }
 
     /** 玩家每次输入或删除字符后，参数为新的内容。 */
