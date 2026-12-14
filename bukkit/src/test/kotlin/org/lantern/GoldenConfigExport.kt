@@ -649,12 +649,12 @@ class GoldenConfigExport {
         result.add("worldImages", JsonObject().also {
             it.add("images", JsonObject().also { o -> images.images.forEach { (k, v) -> o.add(k, typed(v)) } })
             it.add("animations", typed(images.animations))
-            it.addProperty("format", images.damage.format)
-            it.addProperty("color", images.damage.color)
-            it.add("minDamage", typedNumber(images.damage.minDamage))
-            it.addProperty("mergeMs", images.damage.mergeMs.toString())
-            it.add("radius", typedNumber(images.damage.radius))
-            it.addProperty("animation", images.damage.animation)
+            it.addProperty("format", images.damage.normal.format)
+            it.addProperty("color", images.damage.normal.color)
+            it.add("minDamage", typedNumber(images.damage.normal.minDamage))
+            it.addProperty("mergeMs", images.damage.normal.mergeMs.toString())
+            it.add("radius", typedNumber(images.damage.normal.radius))
+            it.addProperty("animation", images.damage.normal.animation)
         })
         return result
     }

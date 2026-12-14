@@ -3,7 +3,7 @@
 #
 # images      图片模板：/lantern image spawn 与其他插件按名字引用
 # animations  服主自定义动画：同名覆盖内置（damage_pop / float_up / drop_spin）
-# damage      伤害数值弹出（本文件唯一的内置应用，零配置可用）
+# damage      伤害数值弹出（零配置可用；属性插件经 LanternDamageNumbers 接口按 styles 显示暴击、回血等）
 
 images:
   # 贴图型模板示例（贴图放进客户端资源包 assets/lantern/ 下，或写 http(s) 直链）：
@@ -31,10 +31,15 @@ animations:
   #       - {t: 40, v: 0.0, ease: in}
 
 damage:
-  # 伤害数值弹出：所有对生物的最终伤害在受害者头顶弹出文字
-  enabled: true
+  # 伤害数值弹出。下面这些设置就是 normal 样式：没有属性插件时，所有对生物的最终伤害
+  # 都按它在受害者头顶弹出数字
+  enabled: true           # 内置弹出的开关；关掉后经接口显示的数字照常工作
   format: "%.0f"          # 数值格式（Java 格式串）
-  color: "#FF5555"        # 文字颜色（#RRGGBB 或 #AARRGGBB）
+  digits: ""              # 用图片当数字：依次写 0-9 对应的字符（可再加一个当小数点），
+                          # 这些字符要在 characters.yml 里登记成图片；空=原版字体。例：
+                          # digits: "\uE100\uE101\uE102\uE103\uE104\uE105\uE106\uE107\uE108\uE109"
+  color: "#FF5555"        # 文字颜色（#RRGGBB 或 #AARRGGBB）；图片数字也会乘上这个颜色，保持原色填 "#FFFFFF"
+  shadow: true            # 文字投影；图片数字一般填 false
   min-damage: 0.5         # 低于该值的伤害不显示（火焰余烬之类的碎数）
   merge-ms: 250           # 同一实体的累计窗口（毫秒）：窗口内的多段伤害累加成一个数字
                           # 并即时刷新（数字滚动增长、动画重播），跨过窗口的下一跳重开累计
@@ -43,3 +48,14 @@ damage:
   scale: 1.0              # 附加缩放
   size: 0.4               # 字符行高（格）
   animation: damage_pop   # 使用的动画（内置或 animations 里自定义的名字）
+  # 其他样式：属性插件调用 LanternDamageNumbers.show(目标, 数值, "crit") 时按名字取用。
+  # 每个样式只写想改的项，没写的沿用上面的设置。/lantern image damage <样式> 可以预览
+  styles:
+    crit:
+      format: "%.0f!"
+      color: "#FFAA00"
+      scale: 1.5
+    heal:
+      format: "+%.0f"
+      color: "#55FF55"
+      animation: float_up

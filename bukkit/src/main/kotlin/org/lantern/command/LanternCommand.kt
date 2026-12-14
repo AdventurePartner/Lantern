@@ -148,7 +148,7 @@ class LanternCommand : CommandExecutor, TabCompleter {
                     .filter { it.startsWith(args[1] ?: "", ignoreCase = true) }
                 "costume" -> listOf("equip", "unequip")
                     .filter { it.startsWith(args[1] ?: "", ignoreCase = true) }
-                "image" -> listOf("text", "texture", "spawn", "clear")
+                "image" -> listOf("text", "texture", "spawn", "damage", "clear")
                     .filter { it.startsWith(args[1] ?: "", ignoreCase = true) }
                 "wardrobe", "lock", "unlock" -> Bukkit.getOnlinePlayers().map { it.name }
                     .filter { it.startsWith(args[1] ?: "", ignoreCase = true) }
@@ -182,12 +182,11 @@ class LanternCommand : CommandExecutor, TabCompleter {
                     "debug" -> listOf("on", "off")
                     else -> (listOf("self", "near") + Bukkit.getOnlinePlayers().map { it.name })
                 }.filter { it.startsWith(args[2] ?: "", ignoreCase = true) }
-                "image" -> if (args[1]?.equals("spawn", ignoreCase = true) == true) {
-                    CacheHandler.worldImages.images.keys
-                        .filter { it.startsWith(args[2] ?: "", ignoreCase = true) }
-                } else {
-                    emptyList()
-                }
+                "image" -> when (args[1]?.lowercase()) {
+                    "spawn" -> CacheHandler.worldImages.images.keys
+                    "damage" -> CacheHandler.worldImages.damage.styles.keys
+                    else -> emptyList()
+                }.filter { it.startsWith(args[2] ?: "", ignoreCase = true) }
                 "cam" -> when (args[1]?.lowercase()) {
                     "set" -> listOf("offset-x", "offset-y", "distance")
                         .filter { it.startsWith(args[2] ?: "", ignoreCase = true) }
@@ -802,6 +801,7 @@ class LanternCommand : CommandExecutor, TabCompleter {
             HelpEntry("lantern image text", "<内容> [缩放]", "在自己头顶生成文字世界图片（3 秒）"),
             HelpEntry("lantern image texture", "<贴图路径> [边长]", "在自己头顶生成贴图世界图片（3 秒）"),
             HelpEntry("lantern image spawn", "<模板名>", "按 worldImages.yml 模板生成世界图片"),
+            HelpEntry("lantern image damage", "[样式] [数值]", "在视线前方预览伤害数字样式"),
             HelpEntry("lantern image clear", "", "清空自己客户端的全部世界图片")
         )
     )
@@ -949,6 +949,18 @@ class LanternCommand : CommandExecutor, TabCompleter {
                 spawnDebugImage(player, instance)
                 sender.sendMessage("${ChatColor.GREEN}已按模板 '$template' 生成世界图片（3 秒）。")
             }
+            "damage" -> {
+                val player = playerSender(sender) ?: return
+                val styles = CacheHandler.worldImages.damage.styles
+                val name = args.getOrNull(2) ?: org.lantern.cache.WorldImageCache.Damage.NORMAL
+                val style = styles[name] ?: run {
+                    sender.sendMessage("${ChatColor.RED}damage.styles 里没有样式 '$name'，现有：${styles.keys.joinToString("、")}")
+                    return
+                }
+                val amount = args.getOrNull(3)?.toDoubleOrNull() ?: 123.0
+                org.lantern.worldimage.DamageNumbers.preview(player, style.text(amount), style)
+                sender.sendMessage("${ChatColor.GREEN}已在视线前方预览伤害数字样式 '$name'。")
+            }
             else -> imageUsage(sender)
         }
     }
@@ -971,6 +983,7 @@ class LanternCommand : CommandExecutor, TabCompleter {
         helpLine(sender, "lantern image text", "<内容> [缩放]", "在自己头顶生成文字世界图片（3 秒）")
         helpLine(sender, "lantern image texture", "<贴图路径> [边长]", "在自己头顶生成贴图世界图片（3 秒）")
         helpLine(sender, "lantern image spawn", "<模板名>", "按 worldImages.yml 模板生成世界图片")
+        helpLine(sender, "lantern image damage", "[样式] [数值]", "在视线前方预览伤害数字样式")
         helpLine(sender, "lantern image clear", "", "清空自己客户端的全部世界图片")
     }
 

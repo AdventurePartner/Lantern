@@ -9,16 +9,19 @@
 
 修改配置后在游戏里执行 `/lantern reload`，会推送给所有在线玩家。
 
-## 内置应用：伤害数值
+## 伤害数值
 
 `damage` 段不用做任何事就有效果：所有对生物的最终伤害会在受害者头顶
-弹出文字数字（弹出放大、上浮、淡出）。不想用就把 `enabled` 改成 `false`。
+弹出文字数字（弹出放大、上浮、淡出）。装了属性插件、想按暴击、回血分别显示时，
+由属性插件调用 Lantern 的接口，见下面「属性插件接入」。
 
 ```yml
 damage:
   enabled: true
   format: "%.0f"
+  digits: ""
   color: "#FF5555"
+  shadow: true
   min-damage: 0.5
   merge-ms: 250
   radius: 48
@@ -26,13 +29,26 @@ damage:
   scale: 1.0
   size: 0.4
   animation: damage_pop
+  styles:
+    crit:
+      format: "%.0f!"
+      color: "#FFAA00"
+      scale: 1.5
+    heal:
+      format: "+%.0f"
+      color: "#55FF55"
+      animation: float_up
 ```
+
+`styles` 以外的设置是默认样式 `normal`，Lantern 自己弹的数字都用它。
 
 | 设置名 | 怎么填 |
 |---|---|
-| `enabled` | 总开关 |
+| `enabled` | Lantern 自己监听伤害、弹 `normal` 数字的开关。关掉后经接口显示的数字照常工作 |
 | `format` | 数值格式，Java 格式串。`"%.0f"` 是整数，`"%.1f"` 保留一位小数 |
-| `color` | 文字颜色，`#RRGGBB` 或 `#AARRGGBB` |
+| `digits` | 用图片当数字，见下面「用图片当伤害数字」。空着就是原版字体 |
+| `color` | 文字颜色，`#RRGGBB` 或 `#AARRGGBB`。图片数字也会乘上这个颜色 |
+| `shadow` | 文字投影，默认 `true`。图片数字一般填 `false` |
 | `min-damage` | 低于这个值的伤害不显示，用来滤掉火焰余烬之类的碎数 |
 | `merge-ms` | 同一实体的累计窗口（毫秒）。窗口内的多段伤害累加成一个数字并即时刷新（数字滚动增长、动画重播）；跨过窗口的下一跳重开累计。多段技能不丢跳；调大可以让数字并得更狠 |
 | `radius` | 数字下发给受害者周围多少格内的玩家，格外的玩家看不到 |
@@ -40,8 +56,142 @@ damage:
 | `scale` | 附加缩放 |
 | `size` | 字符行高，单位格。0.4 大约是名牌文字的一半高 |
 | `animation` | 用的动画名，填内置三个之一，或 `animations` 段里自定义的名字 |
+| `styles` | 其他样式，见下面「样式」 |
 
 文字用的是客户端的原版字体。服务器资源包如果替换了字体，伤害数字会跟着变。
+
+### 样式（styles）
+
+`styles` 下每一项是一种数字的样子，名字自己起（`crit`、`heal`、`fire`……），
+供属性插件按名字取用。每个样式只写想改的设置，没写的沿用 `damage` 顶层的值；
+上表除 `enabled` 以外的设置都能写。样式里某一项写错（格式串不合法、`digits`
+字数不对）时，这一项沿用顶层的值，并在后台留一条警告。
+
+```yml
+  styles:
+    crit:                  # 暴击：更大、橙色、自己的数字图片
+      format: "%.0f!"
+      digits: "\uE110\uE111\uE112\uE113\uE114\uE115\uE116\uE117\uE118\uE119"
+      color: "#FFFFFF"
+      shadow: false
+      scale: 1.5
+      animation: crit_pop  # 写在 animations 段里的自定义动画
+    heal:                  # 回血：绿色、上浮、不合并
+      format: "+%.0f"
+      color: "#55FF55"
+      animation: float_up
+      merge-ms: 0
+    miss:                  # 闪避：配合 showText 显示文字
+      color: "#AAAAAA"
+```
+
+改完 `/lantern reload`，再用 `/lantern image damage <样式> [数值]` 在自己视线前方预览，
+不用真的去打怪。
+
+### 属性插件接入
+
+Lantern 只能看到 Bukkit 的伤害事件，知道最终扣了多少血，但不知道是不是暴击、
+什么元素，也看不到回血。这些由属性插件告诉 Lantern：在属性插件算出结果的地方
+调用 `org.lantern.api.LanternDamageNumbers`。
+
+属性插件的 `plugin.yml` 写 `softdepend: [Lantern]`，编译时把 `LanternPlugin-*.jar`
+加成 `compileOnly` 依赖：
+
+```java
+import org.lantern.api.LanternDamageNumbers;
+
+// 在属性插件处理伤害的监听器里（优先级低于 MONITOR）
+if (crit) {
+    LanternDamageNumbers.show(victim, damage, "crit");
+} else {
+    LanternDamageNumbers.show(victim, damage);            // 不写样式 = normal
+}
+
+// 吸血：回复量显示在攻击者头上
+LanternDamageNumbers.show(attacker, lifesteal, "heal");
+
+// 闪避：文字，不套 format / digits
+LanternDamageNumbers.showText(victim, "闪避", "miss");
+
+// 只给攻击者看
+LanternDamageNumbers.show(victim, damage, "crit", Collections.singletonList(attackerPlayer));
+
+// 启动时自检样式是否已登记
+if (!LanternDamageNumbers.hasStyle("crit")) getLogger().warning("worldImages.yml 缺少 crit 样式");
+```
+
+| 方法 | 作用 |
+|---|---|
+| `show(目标, 数值[, 样式[, 观看者]])` | 按样式把数值变成文字显示。同一目标、同一样式在 `merge-ms` 内的多次调用累加成一个数字 |
+| `showText(目标, 文字[, 样式[, 观看者]])` | 直接显示一段文字，只用样式的颜色、大小、投影和动画，不累加 |
+| `hasStyle(样式)` | 样式是否在 `damage.styles` 里登记过（`normal` 总是有） |
+
+- 不传观看者时发给目标周围 `radius` 格内的玩家；传了就只发给这些人，每人各自累计
+- 样式名没登记时按 `normal` 显示，后台警告一次
+- 可以在任意线程调用，不在主线程时会转到主线程执行
+- 低于样式 `min-damage` 的数值不显示；回血想显示小数值，就在样式里把 `min-damage` 调低
+
+**和 Lantern 自己弹的数字怎么不重复**：在伤害事件里对某个目标调用过 `show` /
+`showText` 后，Lantern 自己这次就不再为这个目标弹 `normal` 数字；摔落、着火这些
+属性插件不管的伤害照常由 Lantern 显示。条件是调用发生在伤害事件的 `MONITOR`
+优先级之前（属性插件改伤害本来就在这之前）。如果属性插件取消原伤害事件、
+改用自己的方式扣血，Lantern 本来就收不到这次伤害，也不会重复。
+想完全交给属性插件，把 `enabled` 改成 `false`。
+
+### 用图片当伤害数字
+
+想用自己画的数字图片，分两步：先在 `characters.yml` 里把十个平时用不到的字符
+（推荐私用区 `\uE100` 到 `\uE109`）登记成 0 到 9 的图片，再把这十个字符按顺序
+填进 `damage.digits`。伤害数字格式化以后，里面的 `0`–`9` 会被依次换成这些字符，
+客户端画的就是图片。
+
+第一步，`characters.yml`（每个数字一条，下面只写了 0 和 1）：
+
+```yml
+伤害数字0:
+  character: "\uE100"
+  texture: "textures/damage/0.png"
+  width: 7
+  height: 9
+  wide: 8
+伤害数字1:
+  character: "\uE101"
+  texture: "textures/damage/1.png"
+  width: 7
+  height: 9
+  wide: 8
+# ……一直到 伤害数字9 / \uE109
+```
+
+图片放在加密资源包或 `resourcepacks/LanternPackLocal/` 的
+`assets/lantern/textures/damage/` 下。`width` / `height` / `wide` 的单位是文字
+像素：一行文字高 9，所以 `height: 9` 的图片正好占满 `size` 设定的行高；`wide`
+是每个数字占的宽度，比 `width` 大一点就有字间距。其余写法见
+[图片文字](../assets/assets-and-icons.md#图片文字)。
+
+第二步，`worldImages.yml`（写在顶层就是默认数字，写在某个样式里就只有这种数字用图片）：
+
+```yml
+damage:
+  format: "%.0f"
+  digits: "\uE100\uE101\uE102\uE103\uE104\uE105\uE106\uE107\uE108\uE109"
+  color: "#FFFFFF"
+  shadow: false
+```
+
+- `digits` 里的字符依次对应 `0123456789`；再写第十一个字符就把小数点也换掉，
+  只写十个时小数点仍用原版字体。字数不对整项不生效，后台会有一条警告
+- 字符要写在双引号里，`\uE100` 这种写法只在双引号里生效
+- 图片会乘上 `color`。想保持图片原色就填 `"#FFFFFF"`；反过来，画一套白色数字、
+  换 `color` 就能得到不同颜色
+- `shadow: false` 关掉字体投影，图片自己的描边不会被压暗
+- 格式串里的其他字（例如 `"-%.0f"` 里的 `-`）照常用原版字体；想让它也是图片，
+  就在格式串里直接写登记过的字符，例如 `"\uE10A%.0f"`
+
+改完两个文件执行 `/lantern reload`。数字图片和其他图片文字一样由 Lantern 后台读取，
+不需要 `client-full-reload`；读取完成前数字只占位不显示，图片路径写错会显示紫黑方块。
+直接在资源包里换字体文件也能换数字样子，但会连带改掉全游戏的数字，而且放进加密包的
+字体要完整重新加载资源包才生效，不推荐。
 
 显示层次说明：图片和原版名牌一样参与深度测试，淡出或边缘半透明的区域会
 遮住之后才绘制的水面、粒子和半透明方块（视觉上像开个小洞），这是名牌
@@ -151,6 +301,7 @@ animations:
 | `/lantern image text <内容> [缩放]` | 在自己头顶 1 格生成文字图片，3 秒后消失 |
 | `/lantern image texture <贴图路径> [边长]` | 在自己头顶生成贴图图片，3 秒后消失 |
 | `/lantern image spawn <模板名>` | 按 `images` 段的模板生成，3 秒后消失 |
+| `/lantern image damage [样式] [数值]` | 在视线前方 2.5 格预览伤害数字样式，样式默认 `normal`，数值默认 123 |
 | `/lantern image clear` | 清空自己客户端上的全部世界图片 |
 
 验收新配置的推荐顺序：先 `/lantern image text 测试 1.0` 确认渲染与朝向，

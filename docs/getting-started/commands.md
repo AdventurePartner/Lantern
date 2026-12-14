@@ -90,6 +90,7 @@
 | `/lantern image text <内容> [缩放]` | 在自己头顶 1 格生成文字图片，3 秒后消失 |
 | `/lantern image texture <贴图路径> [边长]` | 在自己头顶生成贴图图片，3 秒后消失 |
 | `/lantern image spawn <模板名>` | 按 `worldImages.yml` 的模板生成，3 秒后消失 |
+| `/lantern image damage [样式] [数值]` | 在视线前方预览伤害数字样式（`damage.styles`） |
 | `/lantern image clear` | 清空自己客户端上的全部世界图片 |
 
 生成类子命令只发给执行者本人，不影响其他玩家。详见[世界图片](../world/world-images.md)。
