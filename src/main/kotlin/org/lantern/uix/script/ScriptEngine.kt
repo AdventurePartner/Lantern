@@ -3,6 +3,7 @@ package org.lantern.uix.script
 import com.google.gson.JsonElement
 import com.google.gson.JsonNull
 import com.google.gson.JsonParser
+import org.mozilla.javascript.Callable
 import org.mozilla.javascript.ClassShutter
 import org.mozilla.javascript.Context
 import org.mozilla.javascript.ContextFactory
@@ -120,11 +121,18 @@ internal object ScriptEngine {
             fn.call(cx, ScriptableObject.getTopLevelScope(fn), thisObj, args)
         }
 
-    /** Gson 数据转成脚本里的值（对象、数组、字符串、数字、布尔），null / 缺失为 null */
+    /**
+     * Gson 数据转成脚本里的值（对象、数组、字符串、数字、布尔），null / 缺失为 null。
+     * Rhino 只公开了带 reviver 的 parse，它会无条件调用 reviver（传 null 必然 NPE），所以给一个原样返回的；
+     * 不带 reviver 的重载是 private，`org.mozilla.javascript.json` 包也没有导出（Forge / NeoForge 按命名模块加载）
+     */
     fun toJs(cx: Context, scope: Scriptable, json: JsonElement?): Any? {
         if (json == null || json.isJsonNull) return null
-        return NativeJSON.parse(cx, scope, json.toString(), null)
+        return NativeJSON.parse(cx, scope, json.toString(), KEEP_VALUE)
     }
+
+    /** JSON.parse 的 reviver，参数是 (key, value)：原样返回 value */
+    private val KEEP_VALUE = Callable { _, _, _, args -> args[1] }
 
     /** 脚本里的值转成 Gson 数据（按 JSON.stringify 的规则，函数与 undefined 为 null） */
     fun toJson(cx: Context, scope: Scriptable, value: Any?): JsonElement {

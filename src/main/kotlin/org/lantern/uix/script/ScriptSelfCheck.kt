@@ -77,10 +77,13 @@ internal object ScriptSelfCheck {
 
     /**
      * 走一遍真实的下发与宿主 API：解析一个带脚本的临时 HUD，脚本改文字与样式、增删组件、点按钮
-     * （处理器先于 `script:` action），最后比对脚本记下的结果。只在标题画面的自检里跑，结束后清空界面状态
+     * （处理器先于 `script:` action），再推一条带数据的服务端消息，最后比对脚本记下的结果。
+     * 只在标题画面的自检里跑，结束后清空界面状态
      */
     private fun apiRoundTrip(): Boolean {
         val script = """
+            var received = null;
+            server.on('selfcheck', (d) => { received = JSON.stringify(d); });
             var log = [];
             var t = ui.find('t');
             t.text = 'hello'; log.push(t.text);
@@ -116,10 +119,12 @@ internal object ScriptSelfCheck {
         try {
             UiParser.parseScreens(JsonArray().apply { add(screen) })
             val scope = ScriptRuntime.script(SCREEN_ID)?.scope ?: return false
+            // packet 24 的数据经 ScriptEngine.toJs 交给 server.on
+            ScriptRuntime.onServerMessage(SCREEN_ID, "selfcheck", JsonParser.parseString("""{"a":[1,"s"]}"""))
             val result = ScriptEngine.withContext(ScriptEngine.CALL_BUDGET_MS) { _ ->
-                ScriptableObject.getProperty(scope, "result")?.toString()
+                "${ScriptableObject.getProperty(scope, "result")}|${ScriptableObject.getProperty(scope, "received")}"
             }
-            val expected = "hello|#ff0000|none|3|2|action:b|1|null|boolean"
+            val expected = "hello|#ff0000|none|3|2|action:b|1|null|boolean|{\"a\":[1,\"s\"]}"
             if (result != expected) Lantern.logger.warn("[Lantern/Script] selfcheck api: expected {} got {}", expected, result)
             return result == expected
         } finally {
