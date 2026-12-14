@@ -87,6 +87,8 @@ object UiConfigurations {
         // z 轴深度：负值 = 背景层（物品之下），非负 = 顶层（默认 0）；数值越大渲染越靠前
         if (config.contains("index")) screen.addProperty("index", config.getInt("index"))
         if (config.getBoolean("cancel-vanilla-bg", false)) screen.addProperty("cancel-vanilla-bg", true)
+        // 不画原版容器的标签文字（界面标题、「物品栏」）；与 cancel-vanilla-bg 互相独立
+        if (config.getBoolean("cancel-vanilla-labels", false)) screen.addProperty("cancel-vanilla-labels", true)
         // HUD 顶层在聊天栏打开时照常显示并接收鼠标（默认任何界面打开时隐藏）
         if (config.getBoolean("show-in-chat", false)) screen.addProperty("show-in-chat", true)
         // 隐藏原版 HUD 元素（hotbar/health/...，all=全部）；接受列表或单个字符串

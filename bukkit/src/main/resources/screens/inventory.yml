@@ -8,6 +8,7 @@
 # z 轴（数值越大渲染越靠前/越在上，像前端 z-index）：
 #   原版面板背景（cancel-vanilla-bg: true 可取消，仅容器界面）
 #     -> index < 0 的 overlay（背景层，画在物品/槽位之下）
+#     -> 原版标题文字（cancel-vanilla-labels: true 可取消，背包里是「合成」）
 #     -> 游戏物品/槽位渲染
 #     -> index >= 0 的 overlay（顶层，画在物品/tooltip 之上，默认 0）
 # 同层内按 index 升序绘制（大者在上）；节点级 index 只排序兄弟节点，不改变层。
@@ -15,7 +16,7 @@
 #   资源包 assets/lantern/textures/ui/beibao.png -> lantern:textures/ui/beibao.png
 #
 # 替换背包背景的完整写法（拆成两个 yml，各自独立 index）：
-#   beibao-bg.yml:      index: -100 + cancel-vanilla-bg: true + root 放背景 image
+#   beibao-bg.yml:      index: -100 + cancel-vanilla-bg: true + cancel-vanilla-labels: true + root 放背景 image
 #   beibao-toolbar.yml: index: 0（默认）+ root 放工具栏按钮
 #
 # 槽位重定位：容器界面 overlay 里的 slot 节点是"位置声明"——

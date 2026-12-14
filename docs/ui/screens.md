@@ -41,6 +41,7 @@ root:
 | `index` | z 轴深度，越大越靠前；`overlay` 里负值＝画在物品之下，`hud` 里负值＝原版层（见下） |
 | `hide-vanilla` | 只给 `hud` 用，要隐藏的原版 HUD 元素列表，如 `[hotbar, health]`；只想挪位置用 [`type: vanilla`](vanilla-hud.md#摆放原版元素-type-vanilla) 节点 |
 | `cancel-vanilla-bg` | 只给容器 `overlay` 用，`true` 时不画原版面板背景 |
+| `cancel-vanilla-labels` | 只给容器 `overlay` 用，`true` 时不画原版面板上的标题文字（界面标题、「物品栏」、背包的「合成」等）；和 `cancel-vanilla-bg` 互不影响，自绘背景时通常两个都写 |
 | `placeholders` | 要使用的变量插件文字，例如 `%player_name%` |
 | `update-interval` | 变量刷新间隔，单位是毫秒；不填时是 2000 |
 | `styles` | 复用外观，避免一段颜色和尺寸反复写，见[复用外观](styling.md#复用外观) |
@@ -152,6 +153,8 @@ root:
         color: "#ffffff"
 ```
 
-overlay 的 z 轴层次：原版面板背景（`cancel-vanilla-bg: true` 可取消，仅容器界面）→ `index < 0` 的 overlay（背景层，画在物品/槽位之下）→ 游戏物品/槽位渲染 → `index >= 0` 的 overlay（顶层，默认 0）。同层内按 index 升序绘制。
+overlay 的 z 轴层次：原版面板背景（`cancel-vanilla-bg: true` 可取消，仅容器界面）→ `index < 0` 的 overlay（背景层，画在物品/槽位之下）→ 原版标题文字（`cancel-vanilla-labels: true` 可取消，仅容器界面）→ 游戏物品/槽位渲染 → `index >= 0` 的 overlay（顶层，默认 0）。同层内按 index 升序绘制。
+
+原版标题文字的位置跟着原版面板走，不跟 overlay：自绘的面板比原版大或槽位挪过位置时，标题会落在奇怪的地方（面板上方、格子中间）。这时写 `cancel-vanilla-labels: true`，需要标题就用 `text` 节点自己画。
 
 在生存背包等容器界面上，`slot` 节点可以**移动原版槽位**的位置，见[背包格子与快捷栏](slots.md#容器-overlay移动原版槽位)。

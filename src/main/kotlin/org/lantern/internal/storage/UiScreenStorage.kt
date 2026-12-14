@@ -32,7 +32,8 @@ data class UiScreenEntry(
     val index: Int = 0,
     val cancelVanillaBg: Boolean = false,
     val hideVanilla: Set<VanillaHudElement> = emptySet(),
-    val showInChat: Boolean = false
+    val showInChat: Boolean = false,
+    val cancelVanillaLabels: Boolean = false
 )
 
 /**
@@ -44,7 +45,8 @@ data class OverlayMatch(
     val rootWidget: IWidget,
     val containerAnchored: Boolean,
     val index: Int = 0,
-    val cancelVanillaBg: Boolean = false
+    val cancelVanillaBg: Boolean = false,
+    val cancelVanillaLabels: Boolean = false
 )
 
 /**
@@ -73,9 +75,12 @@ object UiScreenStorage {
         index: Int = 0,
         cancelVanillaBg: Boolean = false,
         hideVanilla: Set<VanillaHudElement> = emptySet(),
-        showInChat: Boolean = false
+        showInChat: Boolean = false,
+        cancelVanillaLabels: Boolean = false
     ) {
-        screens[id] = UiScreenEntry(rootWidget, type, matchTitle, matchScreen, index, cancelVanillaBg, hideVanilla, showInChat)
+        screens[id] = UiScreenEntry(
+            rootWidget, type, matchTitle, matchScreen, index, cancelVanillaBg, hideVanilla, showInChat, cancelVanillaLabels
+        )
         rebuildCache()
     }
 
@@ -139,7 +144,8 @@ object UiScreenStorage {
                         entry.rootWidget,
                         containerAnchored = entry.matchScreen != null,
                         index = entry.index,
-                        cancelVanillaBg = entry.cancelVanillaBg
+                        cancelVanillaBg = entry.cancelVanillaBg,
+                        cancelVanillaLabels = entry.cancelVanillaLabels
                     )
                 } else {
                     null

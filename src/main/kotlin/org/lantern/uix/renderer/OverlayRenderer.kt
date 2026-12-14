@@ -42,6 +42,13 @@ object OverlayRenderer {
         UiScreenStorage.getOverlaysFor(screen).any { it.cancelVanillaBg }
 
     /**
+     * 是否应跳过原版容器的标签文字（renderLabels：界面标题、「物品栏」等）：
+     * 任一命中 overlay 声明了 cancel-vanilla-labels 即跳过。与 cancel-vanilla-bg 互相独立。
+     */
+    fun shouldCancelVanillaLabels(screen: Screen): Boolean =
+        UiScreenStorage.getOverlaysFor(screen).any { it.cancelVanillaLabels }
+
+    /**
      * 背景层通道：渲染 index < 0 的 overlay（容器背景之上、物品/槽位之下）。
      * 由 ContainerBackgroundRenderMixin 在 renderBg 调用点触发；背景层不参与点击与悬停。
      * 槽位重定位声明（slot 节点）也在此通道应用——必须在原版槽位渲染之前写入 Slot.x/y。
