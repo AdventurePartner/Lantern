@@ -117,9 +117,10 @@ resource-pack-key: "这里填写密码"
 
 读取完成后会自动换成自定义内容。同一次游戏里重新进入同一个服务器、且 zip 没有换过时，不会再重新读取。
 
-后台加载只覆盖 Lantern 自己用到的资源。下面这些内容放进加密包后，需要完整重新加载资源包才会生效：
+后台加载只覆盖 Lantern 自己用到的资源，外加字体（加密包里有 `font/` 下的文件时，读完后单独重新加载一次字体，不出现加载界面）。
+下面这些内容放进加密包后，需要完整重新加载资源包才会生效：
 
-- 声音（`sounds.json`）、语言文件、字体
+- 声音（`sounds.json`）、语言文件
 - 方块状态、原版物品和方块的模型或贴图覆盖、界面图标覆盖
 
 如果加密包里有这些内容，在 `config.yml` 打开：
@@ -129,6 +130,32 @@ client-full-reload: true
 ```
 
 打开后，玩家每次进服和执行 `/lantern reload` 时都会完整重新加载一次资源包（和按 F3+T 一样，会出现加载界面）。
+
+## 自定义字体
+
+界面里的文字可以换成平滑的 TrueType 字体（`.ttf` / `.otf`），在样式里写 [`font-family`](../ui/styling.md#文字大小与字体)。
+字体放进加密资源包、本地资源包或服务器资源包都可以，结构和原版资源包的字体一样：
+
+```
+assets/lantern/font/smooth.json     ← font-family 写 lantern:smooth
+assets/lantern/font/smooth.ttf      ← 字体文件
+```
+
+`smooth.json`：
+
+```json
+{
+  "providers": [
+    { "type": "ttf", "file": "lantern:smooth.ttf", "size": 9, "oversample": 6, "shift": [0, 0] }
+  ]
+}
+```
+
+- `file` 写 `命名空间:文件名`，对应 `assets/命名空间/font/文件名`。
+- `size` 是字在原版行高（9）里的大小，`shift` 是 `[左右, 上下]` 的偏移，用来把字对齐到行里，按所用字体微调。
+- `oversample` 越大，放大（`font-size`）后越清晰，也越占显存。经验值：界面缩放 × 最大的放大倍数，例如缩放 3、`font-size: 18`（2 倍）就写 6。
+- 中文字体文件通常有好几 MB，可以先用字体工具裁掉用不到的字。
+- 字体还没读完时，界面先用原版字体，读完后自动换上。字体 id 写错时一直用原版字体，客户端日志里会提示一次。
 
 ## 修改后生效
 
@@ -146,4 +173,5 @@ client-full-reload: true
 | 加密资源包没读取 | 密码是否正确，zip 是否在玩家客户端的 `resourcePacks` 文件夹里 |
 | 进服后一小段时间显示原版样子 | 正常，资源还在后台读取，读完会自动换成自定义内容 |
 | 加密包里的声音或语言没生效 | 这类资源需要完整重新加载，见上方 `client-full-reload` |
+| 界面文字没换成自定义字体 | `font-family` 是否和 `font/` 下的 json 文件名对应，json 里 `file` 是否指向存在的字体文件；看客户端日志里的「字体 … 没有加载」 |
 | 客户端日志报 `invalid CEN header` | 无害噪音：原版启动时会扫描 `resourcepacks/` 文件夹，读不了加密 zip；加密包由 Lantern 自己读取，新版客户端也会在扫描时跳过它们 |

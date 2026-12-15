@@ -62,6 +62,11 @@ object LayoutCache {
         compute(root, key, keyWidth(key), keyHeight(key), keyOffsetX(key), keyOffsetY(key))
     }
 
+    /** 字体换过：文字宽度都变了，所有布局过的树按上次的可用尺寸重算 */
+    fun relayoutAll() {
+        cache.keys.toList().forEach { relayout(it) }
+    }
+
     /** 按上次的可用尺寸与原点算一遍布局但不写入缓存（拖拽前试探尺寸变化会怎样移动组件）。 */
     fun layoutDetached(root: IWidget): LayoutResult? {
         val key = cache[root]?.first ?: return null

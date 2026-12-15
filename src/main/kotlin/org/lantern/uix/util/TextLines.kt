@@ -1,6 +1,5 @@
 package org.lantern.uix.util
 
-import net.minecraft.client.gui.Font
 import net.minecraft.network.chat.Component
 import net.minecraft.util.FormattedCharSequence
 import org.lantern.uix.style.StyleProperty
@@ -31,26 +30,26 @@ object TextLines {
     }
 
     /** 没有硬换行、也不用折行：调用方照旧按字符串画一行，单行文字的绘制与以前完全一致。 */
-    fun isSingleLine(font: Font, text: String, wrapWidth: Int): Boolean =
-        text.indexOf('\n') < 0 && (wrapWidth <= 0 || font.width(text) <= wrapWidth)
+    fun isSingleLine(face: TextFace, text: String, wrapWidth: Int): Boolean =
+        text.indexOf('\n') < 0 && (wrapWidth <= 0 || face.width(text) <= wrapWidth)
 
     /** 按硬换行拆段，[wrapWidth] > 0 时每段再按宽度折行；空段保留为空行。 */
-    fun layout(font: Font, text: String, wrapWidth: Int): List<FormattedCharSequence> =
+    fun layout(face: TextFace, text: String, wrapWidth: Int): List<FormattedCharSequence> =
         split(text).flatMap { line ->
             when {
                 line.isEmpty() -> listOf(FormattedCharSequence.EMPTY)
-                wrapWidth > 0 -> font.split(Component.literal(line), wrapWidth).ifEmpty { listOf(FormattedCharSequence.EMPTY) }
-                else -> listOf(Component.literal(line).visualOrderText)
+                wrapWidth > 0 -> face.split(line, wrapWidth).ifEmpty { listOf(FormattedCharSequence.EMPTY) }
+                else -> listOf(face.sequence(line))
             }
         }
 
-    fun width(font: Font, lines: List<FormattedCharSequence>): Int = lines.maxOfOrNull { font.width(it) } ?: 0
+    fun width(face: TextFace, lines: List<FormattedCharSequence>): Int = lines.maxOfOrNull { face.width(it) } ?: 0
 
     /**
      * 文字最窄能压到多宽（flex 横排压缩的下限）：空格隔开的词不拆开，中日韩文字逐字可断。
      * 比这还窄时原版折行也会把词逐字断开，只是不好看，所以不往下压。
      */
-    fun minContentWidth(font: Font, text: String): Int {
+    fun minContentWidth(face: TextFace, text: String): Int {
         var widest = 0
         for (line in split(text)) {
             for (word in line.split(' ')) {
@@ -60,13 +59,13 @@ object TextLines {
                     val codePoint = word.codePointAt(i)
                     val next = i + Character.charCount(codePoint)
                     if (isBreakableChar(codePoint)) {
-                        if (i > segmentStart) widest = maxOf(widest, font.width(word.substring(segmentStart, i)))
-                        widest = maxOf(widest, font.width(word.substring(i, next)))
+                        if (i > segmentStart) widest = maxOf(widest, face.width(word.substring(segmentStart, i)))
+                        widest = maxOf(widest, face.width(word.substring(i, next)))
                         segmentStart = next
                     }
                     i = next
                 }
-                if (segmentStart < word.length) widest = maxOf(widest, font.width(word.substring(segmentStart)))
+                if (segmentStart < word.length) widest = maxOf(widest, face.width(word.substring(segmentStart)))
             }
         }
         return widest

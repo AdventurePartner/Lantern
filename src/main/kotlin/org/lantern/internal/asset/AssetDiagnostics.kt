@@ -5,14 +5,14 @@ import net.minecraft.resources.ResourceLocation
 import org.lantern.Lantern
 
 /**
- * 后台加载只覆盖 Lantern 自己按需读取的资源；原版管线里只在完整重载时读取的文件
- * （声音表、语言、字体、方块状态、图集贴图……）放进加密包后不会生效，这里把它们点出来
+ * 后台加载只覆盖 Lantern 自己按需读取的资源（外加单独重载的 GeckoLib 与字体）；原版管线里只在完整重载时读取的文件
+ * （声音表、语言、方块状态、图集贴图……）放进加密包后不会生效，这里把它们点出来
  */
 object AssetDiagnostics {
 
-    /** 任何命名空间下都只在完整重载时读取 */
+    /** 任何命名空间下都只在完整重载时读取；font/ 由 AssetSync 单独重载字体，不在此列 */
     private val reloadOnlyPrefixes = listOf(
-        "lang/", "font/", "shaders/", "atlases/", "particles/", "post_effect/", "texts/", "equipment/"
+        "lang/", "shaders/", "atlases/", "particles/", "post_effect/", "texts/", "equipment/"
     )
 
     /** 原版图集与模型烘焙读取；lantern 命名空间下的同类文件由 Lantern 自己按需读取，不受影响 */

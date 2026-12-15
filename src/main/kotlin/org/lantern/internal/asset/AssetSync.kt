@@ -5,7 +5,10 @@ import net.minecraft.client.gui.screens.LoadingOverlay
 import org.lantern.Lantern
 import org.lantern.internal.handler.EncryptedPackLoader
 import org.lantern.internal.handler.ResourceHandler
+import org.lantern.platform.FontBridge
 import org.lantern.platform.GeckoCacheBridge
+import org.lantern.uix.layout.LayoutCache
+import org.lantern.uix.util.TextFace
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -39,6 +42,13 @@ object AssetSync {
     /** 上一次刷新完成时的加密包发布版本，用来判断这次刷新是否带来了新资源 */
     private var refreshedVersion = 0
 
+    /** 字体表对应的加密包发布版本，以及那一版里有没有字体（有过字体的包被换掉时也要重载，把旧字体撤掉） */
+    private var fontSyncedVersion = 0
+    private var fontSyncedHadFonts = false
+
+    /** [checkFonts] 上次看到的默认字体实例 */
+    private var fontSetSeen: Any? = null
+
     /** 本会话的资源还没刷新完：缺资源按「还在加载」处理，不当成配置错误 */
     @JvmStatic
     val isLoading: Boolean
@@ -71,6 +81,12 @@ object AssetSync {
         val startedAt = System.nanoTime()
         pendingDecrypt.handle { _, _ -> null }
             .thenComposeAsync({ refreshGeckoLib(minecraft) }, minecraft)
+            .handle { _, error ->
+                // GeckoLib 失败不拦字体刷新
+                if (error != null) Lantern.logger.error("[Lantern] GeckoLib background refresh failed", error)
+                Unit
+            }
+            .thenComposeAsync({ refreshFonts(minecraft) }, minecraft)
             .whenCompleteAsync({ _, error ->
                 if (error != null) {
                     Lantern.logger.error("[Lantern] Background asset refresh failed", error)
@@ -100,7 +116,21 @@ object AssetSync {
     fun onResourceReloaded() {
         geckoSyncedVersion = EncryptedPackLoader.publishedVersion
         refreshedVersion = geckoSyncedVersion
+        fontSyncedVersion = geckoSyncedVersion
+        fontSyncedHadFonts = EncryptedPackLoader.publishedHasFonts
         LanternAssets.invalidate()
+    }
+
+    /**
+     * 每客户端 tick：原版默认字体换了实例就是字体刚重载过。整包重载里 Lantern 的 rebuild 与原版字体的 apply
+     * 谁先谁后不固定，所以不在 [onResourceReloaded] 里排版，统一在这里察觉后处理
+     */
+    fun checkFonts() {
+        val current = FontBridge.defaultFontSet() ?: return
+        if (current === fontSetSeen) return
+        val first = fontSetSeen == null
+        fontSetSeen = current
+        if (!first) onFontsChanged(Minecraft.getInstance())
     }
 
     /** 诊断用：[isLoading] 的各组成部分与发布版本 */
@@ -128,6 +158,40 @@ object AssetSync {
                 (System.nanoTime() - startedAt) / 1_000_000
             )
         }
+    }
+
+    /**
+     * 加密包里的字体（font/ 下的定义 json 与字体文件）原版只在整包重载时读：发布内容变了、且新旧任一版带字体时
+     * 单独重跑一遍原版字体的 reload listener
+     */
+    private fun refreshFonts(minecraft: Minecraft): CompletableFuture<Unit> {
+        val target = EncryptedPackLoader.publishedVersion
+        val hasFonts = EncryptedPackLoader.publishedHasFonts
+        if (target == fontSyncedVersion || minecraft.overlay is LoadingOverlay) {
+            return CompletableFuture.completedFuture(Unit)
+        }
+        if (!hasFonts && !fontSyncedHadFonts) {
+            fontSyncedVersion = target
+            return CompletableFuture.completedFuture(Unit)
+        }
+        val startedAt = System.nanoTime()
+        return FontBridge.reload(minecraft.resourceManager).thenApply {
+            fontSyncedVersion = target
+            fontSyncedHadFonts = hasFonts
+            onFontsChanged(minecraft)
+            Lantern.logger.info(
+                "[Lantern] Fonts reloaded in background in {} ms",
+                (System.nanoTime() - startedAt) / 1_000_000
+            )
+        }
+    }
+
+    /** 字体换过：文字宽度变了，界面重新排版、聊天栏按新字宽重新折行 */
+    private fun onFontsChanged(minecraft: Minecraft) {
+        fontSetSeen = FontBridge.defaultFontSet()
+        TextFace.onFontsReloaded()
+        LayoutCache.relayoutAll()
+        minecraft.gui?.chat?.rescaleChat()
     }
 
     private inline fun onMain(crossinline block: () -> Unit) {

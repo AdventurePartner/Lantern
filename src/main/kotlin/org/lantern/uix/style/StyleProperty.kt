@@ -7,7 +7,9 @@ enum class StyleProperty(val key: String) {
     HEIGHT("height"),
     COLOR("color"),
     BACKGROUND("background"),
+    // 行高（GUI 像素，原版 9）；字体 id（assets/<命名空间>/font/<名字>.json）
     FONT_SIZE("font-size"),
+    FONT_FAMILY("font-family"),
     // 圆角（GUI 像素或按短边的百分比）与描边，所有组件通用
     BORDER_RADIUS("border-radius"),
     BORDER_WIDTH("border-width"),

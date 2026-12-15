@@ -1,6 +1,5 @@
 package org.lantern.uix.layout
 
-import net.minecraft.client.Minecraft
 import org.lantern.uix.enums.AlignItems
 import org.lantern.uix.enums.Anchor
 import org.lantern.uix.enums.FlexDirection
@@ -19,6 +18,7 @@ import org.lantern.uix.widget.stat.IconBarWidgetImpl
 import org.lantern.uix.widget.stat.ProgressBarWidgetImpl
 import org.lantern.uix.widget.text.TextWidgetImpl
 import org.lantern.uix.widget.vanilla.VanillaElementWidgetImpl
+import org.lantern.uix.util.TextFace
 import org.lantern.uix.util.TextLines
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -35,11 +35,15 @@ import kotlin.math.roundToInt
 object LayoutEngine {
 
     private const val DEFAULT_IMAGE_SIZE = 16
-    private const val DEFAULT_BUTTON_WIDTH = 80
-    private const val DEFAULT_BUTTON_HEIGHT = 20
-    private const val DEFAULT_INPUT_WIDTH = 120
-    private const val DEFAULT_INPUT_HEIGHT = 20
+    const val DEFAULT_BUTTON_WIDTH = 80
+    const val DEFAULT_INPUT_WIDTH = 120
     private const val DEFAULT_SLOT_SIZE = 18
+
+    /** 按钮、输入框文字上下留的空：原版字号时默认高 20 */
+    private const val CONTROL_TEXT_PADDING = 11
+
+    /** 按钮、输入框没写高度时的默认高度，随 `font-size` 变化 */
+    fun controlHeight(face: TextFace): Int = face.lineHeight + CONTROL_TEXT_PADDING
 
     private data class MemoKey(val widget: IWidget, val availW: Int?, val cbW: Int?, val cbH: Int?)
 
@@ -519,9 +523,9 @@ object LayoutEngine {
 
         is ImageWidgetImpl -> MeasuredSize(width ?: DEFAULT_IMAGE_SIZE, height ?: DEFAULT_IMAGE_SIZE)
 
-        is ButtonWidgetImpl -> MeasuredSize(width ?: DEFAULT_BUTTON_WIDTH, height ?: DEFAULT_BUTTON_HEIGHT)
+        is ButtonWidgetImpl -> MeasuredSize(width ?: DEFAULT_BUTTON_WIDTH, height ?: controlHeight(TextFace.of(widget.style)))
 
-        is InputWidgetImpl -> MeasuredSize(width ?: DEFAULT_INPUT_WIDTH, height ?: DEFAULT_INPUT_HEIGHT)
+        is InputWidgetImpl -> MeasuredSize(width ?: DEFAULT_INPUT_WIDTH, height ?: controlHeight(TextFace.of(widget.style)))
 
         is SlotWidgetImpl -> MeasuredSize(width ?: DEFAULT_SLOT_SIZE, height ?: DEFAULT_SLOT_SIZE)
 
@@ -549,19 +553,19 @@ object LayoutEngine {
         if (width != null && height != null) {
             return MeasuredSize(width, height)
         }
-        val font = Minecraft.getInstance().font
+        val face = TextFace.of(widget.style)
         val wrapWidth = TextLines.wrapWidth(widget.style, width ?: availW ?: 0)
-        if (TextLines.isSingleLine(font, widget.text, wrapWidth)) {
+        if (TextLines.isSingleLine(face, widget.text, wrapWidth)) {
             return MeasuredSize(
-                width = width ?: font.width(widget.text),
-                height = height ?: font.lineHeight
+                width = width ?: face.width(widget.text),
+                height = height ?: face.lineHeight
             )
         }
-        val lines = TextLines.layout(font, widget.text, wrapWidth)
+        val lines = TextLines.layout(face, widget.text, wrapWidth)
         val wrapped = wrapWidth > 0 && lines.size > TextLines.split(widget.text).size
         return MeasuredSize(
-            width = width ?: if (wrapped) wrapWidth else TextLines.width(font, lines),
-            height = height ?: lines.size * font.lineHeight
+            width = width ?: if (wrapped) wrapWidth else TextLines.width(face, lines),
+            height = height ?: lines.size * face.lineHeight
         )
     }
 
@@ -619,7 +623,7 @@ object LayoutEngine {
         definiteWidth(widget, cbW)?.let { return clampWidth(widget, it, cbW) }
         return when {
             widget is TextWidgetImpl && !TextLines.isNoWrap(style) ->
-                TextLines.minContentWidth(Minecraft.getInstance().font, widget.text)
+                TextLines.minContentWidth(TextFace.of(style), widget.text)
             widget is PanelWidgetImpl && isFlex(style) -> {
                 val children = inFlow(widget)
                 val mins = children.map { minContentWidth(it, null, null) + Edges.parseMargin(it.style).horizontal }

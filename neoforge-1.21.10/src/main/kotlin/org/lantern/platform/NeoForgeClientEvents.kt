@@ -293,6 +293,8 @@ object NeoForgeClientEvents {
         org.lantern.action.PlayerActionStore.tickDash()
         // 界面脚本的定时器与 tick 回调（GuiCanvas 打开时也要跑）
         org.lantern.uix.script.ScriptRuntime.tick()
+        // 字体重载过（整包或单独）就重新排版界面
+        org.lantern.internal.asset.AssetSync.checkFonts()
         if (client.screen is GuiCanvas) {
             wasMouseDown = false
             return

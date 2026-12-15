@@ -44,6 +44,10 @@ object EncryptedPackLoader {
     var publishedVersion: Int = 0
         private set
 
+    /** 已发布的加密包里有 `font/` 下的文件：AssetSync 刷新时要单独重载字体 */
+    val publishedHasFonts: Boolean
+        get() = published?.resources?.keys?.any { it.path.startsWith("font/") } == true
+
     fun clearPassword() {
         password = null
         generation.incrementAndGet()

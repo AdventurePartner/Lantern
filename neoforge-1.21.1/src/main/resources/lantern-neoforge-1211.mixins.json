@@ -5,6 +5,8 @@
   "minVersion": "0.8",
   "client": [
     "accessor.PoseStackAccessor",
+    "accessor.MinecraftFontManagerAccessor",
+    "accessor.FontManagerAccessor",
     "accessor.ChatComponentAccessor",
     "accessor.AbstractContainerScreenAccessor",
     "accessor.SlotAccessor",

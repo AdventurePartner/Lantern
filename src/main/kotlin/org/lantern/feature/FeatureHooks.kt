@@ -52,6 +52,7 @@ object FeatureHooks {
         PlayerActionStore.tickDash()
         PlayerActionInput.poll(client, client.window.window)
         ScriptRuntime.tick()
+        org.lantern.internal.asset.AssetSync.checkFonts()
     }
 
     fun onDisconnect() {

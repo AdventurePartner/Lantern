@@ -9,6 +9,8 @@
     "accessor.ClientInputAccessor",
     "accessor.GuiContextualBarAccessor",
     "accessor.PoseStackAccessor",
+    "accessor.MinecraftFontManagerAccessor",
+    "accessor.FontManagerAccessor",
     "accessor.SlotAccessor",
     "block.BarrelBlockMixin",
     "block.BlockItemMixin",

@@ -1,9 +1,8 @@
 package org.lantern.uix.renderer.impl
 
-import net.minecraft.client.Minecraft
-import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphics
 import org.lantern.uix.layout.LayoutCache
+import org.lantern.uix.layout.LayoutEngine
 import org.lantern.uix.renderer.BackgroundPainter
 import org.lantern.uix.renderer.IWidgetRenderer
 import org.lantern.uix.style.Background
@@ -11,6 +10,7 @@ import org.lantern.uix.style.StyleProperty
 import org.lantern.uix.style.StyleRule
 import org.lantern.uix.widget.input.InputWidgetImpl
 import org.lantern.uix.util.ColorUtil
+import org.lantern.uix.util.TextFace
 
 object InputRenderer : IWidgetRenderer<InputWidgetImpl> {
 
@@ -30,37 +30,38 @@ object InputRenderer : IWidgetRenderer<InputWidgetImpl> {
         delta: Float
     ) {
         if (!style.getBoolean(StyleProperty.VISIBLE)) return
+        val face = TextFace.of(style)
         val rect = LayoutCache.findRect(widget)
         val x = rect?.x ?: style.getInt(StyleProperty.X)
         val y = rect?.y ?: style.getInt(StyleProperty.Y)
-        val w = rect?.width ?: style.getInt(StyleProperty.WIDTH, 120)
-        val h = rect?.height ?: style.getInt(StyleProperty.HEIGHT, 20)
+        val w = rect?.width ?: style.getInt(StyleProperty.WIDTH, LayoutEngine.DEFAULT_INPUT_WIDTH)
+        val h = rect?.height ?: style.getInt(StyleProperty.HEIGHT, LayoutEngine.controlHeight(face))
 
         val border = if (widget.focused) BORDER_FOCUSED else BORDER_IDLE
         BackgroundPainter.paint(graphics, style, x, y, w, h, DEFAULT_BACKGROUND, border)
 
-        val font = Minecraft.getInstance().font
-        val textY = y + (h - font.lineHeight) / 2
+        val textY = y + (h - face.lineHeight) / 2
         val maxTextWidth = w - PADDING * 2
 
         if (widget.value.isEmpty() && !widget.focused) {
             val phHex = style.getString(StyleProperty.PLACEHOLDER_COLOR, "#888888")
             val phColor = ColorUtil.parseColor(phHex, 0xFF888888.toInt())
-            val ph = font.plainSubstrByWidth(widget.placeholder, maxTextWidth)
-            graphics.drawString(font, ph, x + PADDING, textY, phColor, false)
+            val ph = face.headByWidth(widget.placeholder, maxTextWidth)
+            face.draw(graphics, ph, x + PADDING, textY, phColor)
         } else {
-            syncViewStart(widget, font, maxTextWidth)
+            val shown = widget.value
+            syncViewStart(widget, shown, face, maxTextWidth)
 
-            val displayText = font.plainSubstrByWidth(widget.value.substring(widget.viewStart), maxTextWidth)
+            val displayText = face.headByWidth(shown.substring(widget.viewStart), maxTextWidth)
             val colorHex = style.getString(StyleProperty.COLOR, "#ffffff")
             val color = ColorUtil.parseColor(colorHex, 0xFFFFFFFF.toInt())
-            graphics.drawString(font, displayText, x + PADDING, textY, color, false)
+            face.draw(graphics, displayText, x + PADDING, textY, color)
 
             // Blinking cursor when focused
             if (widget.focused && (System.currentTimeMillis() / 500) % 2 == 0L) {
                 val visibleCursor = (widget.cursorPos - widget.viewStart).coerceIn(0, displayText.length)
-                val cursorX = x + PADDING + font.width(displayText.substring(0, visibleCursor))
-                graphics.fill(cursorX, textY - 1, cursorX + 1, textY + font.lineHeight + 1, color)
+                val cursorX = x + PADDING + face.width(displayText.substring(0, visibleCursor))
+                graphics.fill(cursorX, textY - 1, cursorX + 1, textY + face.lineHeight + 1, color)
             }
         }
     }
@@ -68,12 +69,12 @@ object InputRenderer : IWidgetRenderer<InputWidgetImpl> {
     /**
      * Adjusts [widget.viewStart] so the cursor always stays within the visible text area.
      */
-    private fun syncViewStart(widget: InputWidgetImpl, font: Font, maxWidth: Int) {
+    private fun syncViewStart(widget: InputWidgetImpl, shown: String, face: TextFace, maxWidth: Int) {
         if (widget.cursorPos < widget.viewStart) {
             widget.viewStart = widget.cursorPos
         }
         while (widget.viewStart < widget.cursorPos) {
-            val visible = font.plainSubstrByWidth(widget.value.substring(widget.viewStart), maxWidth)
+            val visible = face.headByWidth(shown.substring(widget.viewStart), maxWidth)
             if (widget.cursorPos <= widget.viewStart + visible.length) break
             widget.viewStart++
         }
