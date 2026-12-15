@@ -162,7 +162,8 @@ object UiParser {
                 value = node.get("value")?.asString ?: "",
                 placeholder = node.get("placeholder")?.asString ?: "",
                 maxLength = node.get("max-length")?.asInt ?: 256,
-                onChange = node.get("on-change")?.asString ?: ""
+                onChange = node.get("on-change")?.asString ?: "",
+                password = node.get("password")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false
             )
             "image" -> ImageWidgetImpl(ImageProperties()).also { w ->
                 w.texture = node.get("texture")?.asString ?: ""

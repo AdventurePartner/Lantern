@@ -193,6 +193,32 @@ class UiConfigurationsTest {
         assertTrue(warnings[0].contains("text 节点") && warnings[0].contains("key"))
     }
 
+    @Test
+    fun `input password is sent on both parse paths and warned elsewhere`() {
+        val warnings = mutableListOf<String>()
+
+        val root = parseYaml(
+            """
+            id: login
+            screen-type: gui
+            root:
+              type: input
+              password: true
+              children:
+                - type: input
+                  password: true
+                - type: text
+                  password: true
+            """.trimIndent(),
+            warnings
+        ).getAsJsonObject("root")
+
+        assertEquals(true, root.get("password").asBoolean)
+        assertEquals(true, root.getAsJsonArray("children")[0].asJsonObject.get("password").asBoolean)
+        assertEquals(1, warnings.size)
+        assertTrue(warnings[0].contains("text 节点") && warnings[0].contains("password"))
+    }
+
     private fun parseYaml(text: String, warnings: MutableList<String>): JsonObject {
         val config = YamlConfiguration.loadConfiguration(StringReader(text))
         return UiConfigurations.parseScreen(config) { warnings.add(it) }

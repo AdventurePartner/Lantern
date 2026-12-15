@@ -9,7 +9,9 @@ class InputWidgetImpl(
     var value: String = "",
     var placeholder: String = "",
     var maxLength: Int = 256,
-    var onChange: String = ""
+    var onChange: String = "",
+    /** 显示成 `*`（密码框）；脚本可切换，[value] 始终是真实内容 */
+    var password: Boolean = false
 ) : BaseWidget() {
 
     override val widgetType: String = "input"

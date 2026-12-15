@@ -54,6 +54,7 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
             else -> Undefined.instance
         }
         "focused" -> (widget as? InputWidgetImpl)?.focused ?: false
+        "password" -> (widget as? InputWidgetImpl)?.password ?: Undefined.instance
         "key" -> (widget as? ButtonWidgetImpl)?.let { it.key?.text ?: "" } ?: Undefined.instance
         "hovered" -> widget.hovered
         "visible" -> widget.style.getBoolean(StyleProperty.VISIBLE)
@@ -82,6 +83,7 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
                 it.cursorPos = it.cursorPos.coerceIn(0, it.value.length)
             }
             "placeholder" -> (widget as? InputWidgetImpl ?: unsupported(name)).placeholder = text(value)
+            "password" -> (widget as? InputWidgetImpl ?: unsupported(name)).password = Context.toBoolean(value)
             "key" -> (widget as? ButtonWidgetImpl ?: unsupported(name)).key = keySpec(value)
             "action" -> when (widget) {
                 is ButtonWidgetImpl -> widget.action = text(value)
@@ -230,7 +232,7 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
 
         private val PROPERTIES = setOf(
             "id", "type", "screen", "text", "tooltip", "texture", "value", "placeholder", "action", "focused",
-            "key", "hovered", "visible", "display", "width", "height", "rect", "style", "parent", "children"
+            "password", "key", "hovered", "visible", "display", "width", "height", "rect", "style", "parent", "children"
         )
 
         fun of(widget: IWidget): WidgetHandle {

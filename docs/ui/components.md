@@ -266,6 +266,36 @@ texture: "https://example.com/icon.png"
     border-color: "#555555"
 ```
 
+### 密码框 `password`
+
+写 `password: true` 后输入的内容显示成 `*`，脚本和 `on-change` 拿到的仍是真实内容。
+界面脚本可以随时切换（例如做「显示 / 隐藏」按钮）：
+
+```yml
+- type: input
+  id: pwd
+  password: true
+  placeholder: "点击这里输入密码"
+- type: button
+  id: toggle
+  text: "显示"
+```
+
+```js
+ui.find('toggle').on('click', e => {
+  const pwd = ui.find('pwd');
+  pwd.password = !pwd.password;
+  e.target.text = pwd.password ? '显示' : '隐藏';
+  pwd.focus(); // 点按钮会让输入框失去焦点，切换后放回去
+  e.consume();
+});
+```
+
+把密码发给服务端请用脚本 `server.send`（见[界面脚本](scripting.md#与服务端通信)），不要拼进 `command:`：
+服务端会把玩家执行的指令记进日志，密码会被写进日志文件。
+
+只想要输入框下面一条横线：`border-width: 0`、`background: none`，再在输入框下面放一个 `height: 1` 的 `div`。
+
 ## 鼠标提示 `tooltip`
 
 任何组件都可以写 `tooltip`，鼠标停在组件上时显示提示框。`tooltip` 和 `type` 写在同一层，不要写进 `style`。

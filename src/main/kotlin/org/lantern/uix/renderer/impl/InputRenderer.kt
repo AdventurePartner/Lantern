@@ -15,6 +15,7 @@ import org.lantern.uix.util.TextFace
 object InputRenderer : IWidgetRenderer<InputWidgetImpl> {
 
     private const val PADDING = 4
+    private const val MASK_CHAR = '*'
     private val DEFAULT_BACKGROUND = Background.Color(0xFF1A1A1A.toInt())
 
     // 默认 1px 边框，聚焦时变蓝；写了 border-color 时两种状态都用它
@@ -49,7 +50,8 @@ object InputRenderer : IWidgetRenderer<InputWidgetImpl> {
             val ph = face.headByWidth(widget.placeholder, maxTextWidth)
             face.draw(graphics, ph, x + PADDING, textY, phColor)
         } else {
-            val shown = widget.value
+            // 遮罩与原文逐字对应，光标与滚动位置不用换算
+            val shown = if (widget.password) MASK_CHAR.toString().repeat(widget.value.length) else widget.value
             syncViewStart(widget, shown, face, maxTextWidth)
 
             val displayText = face.headByWidth(shown.substring(widget.viewStart), maxTextWidth)

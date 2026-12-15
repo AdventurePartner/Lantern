@@ -75,6 +75,7 @@ ui.find('plus').on('click', () => {
 | `tooltip` | 鼠标提示 |
 | `texture` | 图片的贴图 |
 | `value`、`placeholder` | 输入框的内容和提示文字 |
+| `password` | 输入框是否显示成 `*`（`true` / `false`），见[密码框](components.md#密码框-password) |
 | `key` | 按钮的[键盘快捷键](components.md#键盘快捷键-key)，写法同 YAML；写 `''` 或 `null` 取消 |
 | `action` | 按钮的 `action`，输入框的 `on-change` |
 | `visible` | `false` 隐藏，仍占位置 |

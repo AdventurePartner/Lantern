@@ -185,7 +185,8 @@ object UiConfigurations {
         textValue(section.get("tooltip"))?.let { node.addProperty("tooltip", it) }
         section.getString("source")?.let { node.addProperty("source", it) }
         if (section.contains("max-length")) node.addProperty("max-length", section.getInt("max-length"))
-        // button 的快捷键（写法同 keys.yml）
+        // input 显示成 *；button 的快捷键（写法同 keys.yml）
+        if (section.contains("password")) node.addProperty("password", section.getBoolean("password"))
         section.getString("key")?.let { node.addProperty("key", it) }
         // 节点级 index：兄弟节点间排序，不改变所属渲染层
         if (section.contains("index")) node.addProperty("index", section.getInt("index"))
@@ -225,6 +226,7 @@ object UiConfigurations {
         textValue(map["tooltip"])?.let { node.addProperty("tooltip", it) }
         map["source"]?.toString()?.let { node.addProperty("source", it) }
         (map["max-length"] as? Int)?.let { node.addProperty("max-length", it) }
+        (map["password"] as? Boolean)?.let { node.addProperty("password", it) }
         map["key"]?.toString()?.let { node.addProperty("key", it) }
         map["index"]?.toString()?.toIntOrNull()?.let { node.addProperty("index", it) }
 
@@ -243,7 +245,7 @@ object UiConfigurations {
     }
 
     /**
-     * 客户端只有 button 认 `action` / `key`、只有 input 认 `on-change`，
+     * 客户端只有 button 认 `action` / `key`、只有 input 认 `on-change` / `password`，
      * 写在别的节点上会被直接忽略，加载时提示
      */
     private fun checkTypedKeys(
@@ -262,6 +264,9 @@ object UiConfigurations {
         }
         if (has("key") && type != "button") {
             warn("界面 '$screenId' 的 $node 写了 key，只有 button 认快捷键")
+        }
+        if (has("password") && type != "input") {
+            warn("界面 '$screenId' 的 $node 写了 password，只有 input 会遮罩")
         }
     }
 
