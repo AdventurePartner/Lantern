@@ -115,7 +115,7 @@ object NetworkHandler {
         org.lantern.camera.ShoulderCameraService.pushState(player)
         sendChatChannels(player, LanternPlugin.instance.config)
         sendItemIcons(player, CacheHandler.itemIcons)
-        sendUiScreens(player, UiConfigurations.getScreens())
+        sendUiScreens(player, UiConfigurations.getScreens(), UiConfigurations.getGlobalStyles())
         sendCostumesPacket(player, CacheHandler.costumes)
         sendCostumeAssignment(player, CostumeAssignmentHandler.getAll())
         sendBlockModels(player, CacheHandler.blockModels)
@@ -151,12 +151,14 @@ object NetworkHandler {
         players.forEach { sendSerializedPacket(it, bytes) }
     }
 
-    fun sendUiScreens(player: Player, screens: List<JsonObject>) {
+    /** packetId 5：全部界面 + styles/ 目录的全局样式（只发一份，客户端叠到每个界面的 styles 下面） */
+    fun sendUiScreens(player: Player, screens: List<JsonObject>, styles: JsonObject) {
         val bytes = cachedScreensBytes ?: run {
             val array = JsonArray()
             screens.forEach { array.add(it) }
             val packet = JsonObject()
             packet.add("screens", array)
+            packet.add("styles", styles)
             serializePacket(5, packet).also { cachedScreensBytes = it }
         }
         sendSerializedPacket(player, bytes)

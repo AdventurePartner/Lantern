@@ -42,8 +42,10 @@ import java.util.EnumSet
  */
 object UiParser {
 
-    /** 每个界面的命名样式表，界面脚本 `ui.create` 解析 style-ref 用。 */
+    /** 每个界面的命名样式表（全局样式叠上界面自己的 styles），界面脚本 `ui.create` 解析 style-ref 用。 */
     private val styleSheets = mutableMapOf<String, StyleSheet>()
+
+    private val STYLE_REF_SEPARATOR = Regex("\\s+")
 
     /** 清空全部服务端下发的 UI 状态（重新下发前、断线时调用）；原版 HUD 隐藏随之解除。 */
     fun resetAll() {
@@ -58,8 +60,10 @@ object UiParser {
         styleSheets.clear()
     }
 
-    fun parseScreens(screensArray: JsonArray) {
+    /** [globalStyles] 是服务端 styles/ 目录的命名样式，所有界面共用，界面自己的同名样式逐项覆盖它。 */
+    fun parseScreens(screensArray: JsonArray, globalStyles: JsonObject?) {
         resetAll()
+        val globalSheet = globalStyles?.let { StyleSheet.fromJson(it) } ?: StyleSheet.EMPTY
         val scripts = LinkedHashMap<String, List<ScriptSource>>()
         screensArray.map { it as JsonObject }.forEach { screenObj ->
             val id = screenObj.get("id")?.asString ?: return@forEach
@@ -82,7 +86,7 @@ object UiParser {
                 closeOnEsc = screenObj.get("close-on-esc")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: true
             )
             val styleSheet = screenObj.getAsJsonObject("styles")
-                ?.let { StyleSheet.fromJson(it) } ?: StyleSheet.EMPTY
+                ?.let { globalSheet.cascade(StyleSheet.fromJson(it)) } ?: globalSheet
             val rootObj = screenObj.getAsJsonObject("root") ?: return@forEach
             val rootWidget = parseNode(rootObj, styleSheet)
             UiScreenStorage.put(
@@ -142,8 +146,7 @@ object UiParser {
     private fun parseNode(node: JsonObject, styleSheet: StyleSheet): IWidget {
         val type = node.get("type")?.asString ?: "panel"
 
-        val baseStyle = node.get("style-ref")?.asString
-            ?.let { styleSheet.get(it) } ?: StyleRule.EMPTY
+        val baseStyle = styleSheet.resolve(parseStyleRef(node.get("style-ref")))
         val inlineStyle = node.getAsJsonObject("style")
             ?.let { StyleRule.fromJson(it) } ?: StyleRule.EMPTY
         val resolvedStyle = baseStyle.merge(inlineStyle)
@@ -196,6 +199,17 @@ object UiParser {
         }
 
         return widget
+    }
+
+    /** `style-ref`：服务端下发空格分隔的名字（`ui.create` 也可以传数组），从左到右叠加。 */
+    private fun parseStyleRef(element: JsonElement?): List<String> {
+        val raw = when {
+            element == null -> return emptyList()
+            element.isJsonPrimitive -> listOf(element.asString)
+            element.isJsonArray -> element.asJsonArray.mapNotNull { it.takeIf { e -> e.isJsonPrimitive }?.asString }
+            else -> return emptyList()
+        }
+        return raw.flatMap { it.trim().split(STYLE_REF_SEPARATOR) }.filter { it.isNotEmpty() }
     }
 
     /** 按钮的 `key`（写法同 keys.yml）；认不出的键名告警后忽略。 */

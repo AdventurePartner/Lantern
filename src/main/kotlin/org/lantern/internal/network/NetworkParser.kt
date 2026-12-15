@@ -222,7 +222,7 @@ object NetworkParser {
 
     private fun parseUiScreens(obj: JsonObject) {
         val screens = obj.getAsJsonArray("screens") ?: return
-        UiParser.parseScreens(screens)
+        UiParser.parseScreens(screens, obj.get("styles")?.takeIf { it.isJsonObject }?.asJsonObject)
     }
 
     private fun openGuiScreen(obj: JsonObject) {

@@ -217,7 +217,48 @@ style:
 
 ## 复用外观
 
-如果多个按钮或文字长得一样，可以先在 `styles` 里写一次，再用 `style-ref` 引用。
+多个按钮或文字长得一样时，可以把样式写成一个有名字的样式，再用 `style-ref` 引用。
+样式可以写在两个地方：
+
+- **服务端 `plugins/Lantern/styles/` 目录**：所有界面（`screens/`、`huds/`）都能引用。适合统一全服的按钮、卡片风格；改完执行 `/lantern`，所有引用它的界面一起变。
+- **界面文件自己的 `styles`**：只有这个界面能用。
+
+### 全局样式目录
+
+`styles/` 下每个 `.yml` 文件的顶层键就是一个样式名，文件名随意，可以按用途分成多个文件。
+首次启动会生成一个 `styles/example.yml` 示例。
+
+```yml
+# plugins/Lantern/styles/buttons.yml
+button:
+  height: 22
+  background: "#4a90d9"
+  color: "#ffffff"
+  border-radius: 4
+
+button-danger:
+  background: "#d9534f"
+```
+
+任意界面里直接引用：
+
+```yml
+root:
+  type: panel
+  children:
+    - type: button
+      text: "确认"
+      style-ref: button
+      style:
+        x: 20
+        y: 80
+        width: 90
+      action: "close"
+```
+
+### 界面自己的样式
+
+只在一个界面里用的样式写在界面顶部的 `styles` 里，写法相同：
 
 ```yml
 styles:
@@ -233,13 +274,32 @@ root:
     - type: button
       text: "确认"
       style-ref: blue-button
-      style:
-        x: 20
-        y: 80
-      action: "close"
 ```
 
-同一个设置同时出现在 `style-ref` 和 `style` 里时，以 `style` 里的为准。
+### 同时引用多个样式
+
+`style-ref` 可以写成列表，或用空格分隔多个名字，和网页里一个元素写多个 class 一样：
+
+```yml
+- type: button
+  text: "删除"
+  style-ref: [button, button-danger]   # 也可以写 "button button-danger"
+```
+
+### 叠加顺序
+
+同一个设置出现在多处时，按下面的顺序叠加，后面的覆盖前面的：
+
+1. `styles/` 目录里的样式。不同文件里有同名样式时按文件名顺序合并，加载时会在控制台提示。
+2. 界面自己的 `styles` 里的同名样式：只覆盖它写了的设置，其他设置仍用全局的。
+3. `style-ref` 里的多个名字，从左到右。
+4. 节点自己的 `style`。
+
+例如全局 `button` 写了 `height: 22` 和 `background: "#4a90d9"`，某个界面的 `styles` 里也定义了
+`button`，只写了 `background: "#2e7d32"`。这个界面里的按钮就是绿色背景，高度仍是 22。
+
+- 样式名不能含空格（空格用来分隔多个名字）。
+- 引用了本界面 `styles` 和 `styles/` 目录里都没有的名字时，加载界面时控制台会提示，这个名字不生效。
 
 ## 变量文字
 

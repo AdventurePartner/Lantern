@@ -1,0 +1,35 @@
+# 全局样式：本目录下每个 .yml 的顶层键是一个样式名，写法同界面文件里 styles: 的条目。
+# screens/、huds/ 里的任意界面都能用 style-ref 引用，改完执行 /lantern 后所有界面一起变。
+#
+# 引用写法：
+#   style-ref: button                    一个样式
+#   style-ref: [button, button-danger]   多个样式从左到右叠加，后面的覆盖前面的同名设置
+#   style-ref: "button button-danger"    同上，空格分隔
+#
+# 叠加顺序（后面的覆盖前面的同名设置）：
+#   1. 本目录的文件按文件名顺序读；不同文件里的同名样式会合并，加载时提示
+#   2. 界面自己的 styles: 里有同名样式时，逐项覆盖这里的
+#   3. style-ref 列表从左到右
+#   4. 节点自己的 style
+#
+# 样式名不能含空格；引用了不存在的样式名时控制台会提示。
+
+# 普通按钮
+button:
+  height: 22
+  background: "#4a90d9"
+  color: "#ffffff"
+  border-radius: 4
+
+# 危险操作按钮：和 button 一起用，只换背景色
+#   style-ref: [button, button-danger]
+button-danger:
+  background: "#d9534f"
+
+# 半透明圆角卡片，适合当弹窗或信息框的底板
+card:
+  background: "#CC202428"
+  border-radius: 8
+  border-width: 0.5
+  border-color: "#60FFFFFF"
+  padding: 8

@@ -168,7 +168,7 @@ ui.on('keydown', e => {
 
 ## 增删组件
 
-`ui.create` 新建组件，写法和 YAML 节点一样（`style-ref` 用本界面的 `styles`），建好后用 `append` 放进某个 `panel` / `div`：
+`ui.create` 新建组件，写法和 YAML 节点一样（`style-ref` 能用本界面的 `styles` 和 `styles/` 目录里的全局样式，多个名字写成数组或空格分隔），建好后用 `append` 放进某个 `panel` / `div`：
 
 ```js
 const list = ui.find('list');

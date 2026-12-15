@@ -34,6 +34,7 @@ Lantern 分为两部分：
 | `plugins/Lantern/config.yml` | 加密资源包密码、聊天频道、动画广播半径 | [图片文字、物品图标和资源包](../assets/assets-and-icons.md)、[聊天频道与聊天样式](chat.md) |
 | `plugins/Lantern/huds/` | 常驻在游戏画面上的提示条、状态栏 | [界面文件与三种界面](../ui/screens.md) |
 | `plugins/Lantern/screens/` | 可以用指令或按钮打开的弹出界面 | [界面文件与三种界面](../ui/screens.md) |
+| `plugins/Lantern/styles/` | 所有界面共用的按钮、卡片等样式 | [样式写法](../ui/styling.md#复用外观) |
 | `plugins/Lantern/gui/wardrobe.yml` | 衣柜界面的槽位布局与装饰 | [衣柜](../player/wardrobe.md) |
 | `plugins/Lantern/keys.yml` | 玩家按键触发指令 | [按键绑定](../interaction/keys.md) |
 | `plugins/Lantern/blockModels.yml` | 自定义方块 | [自定义方块](../world/custom-blocks.md) |

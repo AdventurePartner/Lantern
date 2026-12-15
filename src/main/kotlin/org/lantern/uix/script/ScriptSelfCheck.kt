@@ -117,7 +117,7 @@ internal object ScriptSelfCheck {
             })
         }
         try {
-            UiParser.parseScreens(JsonArray().apply { add(screen) })
+            UiParser.parseScreens(JsonArray().apply { add(screen) }, null)
             val scope = ScriptRuntime.script(SCREEN_ID)?.scope ?: return false
             // packet 24 的数据经 ScriptEngine.toJs 交给 server.on
             ScriptRuntime.onServerMessage(SCREEN_ID, "selfcheck", JsonParser.parseString("""{"a":[1,"s"]}"""))

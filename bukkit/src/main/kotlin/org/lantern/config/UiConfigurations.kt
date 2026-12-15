@@ -15,7 +15,12 @@ object UiConfigurations {
     /** 界面脚本 `script: xxx.js` 读取的目录；[load] 时设为插件目录下的 scripts/，单元测试直接指定 */
     internal var scriptRoot: File? = null
 
+    /** styles/ 目录里的全局命名样式，所有界面都能 style-ref；[load] 时读取，单元测试直接指定 */
+    internal var globalStyles = JsonObject()
+
     fun getScreens(): List<JsonObject> = screens
+
+    fun getGlobalStyles(): JsonObject = globalStyles
 
     fun getPlaceholderConfigs(): List<ScreenPlaceholderConfig> = placeholderConfigs
 
@@ -26,6 +31,10 @@ object UiConfigurations {
         screens.clear()
         placeholderConfigs.clear()
         scriptRoot = ensureDir("scripts", defaultResources = listOf("scripts/script_demo.js"))
+        // 先于界面读取：解析界面时要检查 style-ref 引用的名字是否存在
+        globalStyles = loadStyles(ensureDir("styles", defaultResources = listOf("styles/example.yml"))) {
+            LanternPlugin.instance.logger.warning(it)
+        }
         // .example 示例只在首次创建目录时释放，加载器只读 .yml，不会生效
         loadDir(
             "huds",
@@ -55,6 +64,46 @@ object UiConfigurations {
         }
         return dir
     }
+
+    /**
+     * 全局样式：styles/ 下每个 .yml 的顶层键是一个样式名，写法同界面里 `styles:` 的条目。
+     * 文件按文件名顺序读，不同文件里的同名样式逐项合并（后读的覆盖同名设置）并提示
+     */
+    internal fun loadStyles(dir: File, warn: (String) -> Unit): JsonObject {
+        val styles = JsonObject()
+        val origins = mutableMapOf<String, String>()
+        dir.listFiles { f -> f.extension == "yml" }?.sortedBy { it.name }?.forEach { file ->
+            runCatching {
+                val config = YamlConfiguration.loadConfiguration(file)
+                config.getKeys(false).forEach style@{ name ->
+                    val section = config.getConfigurationSection(name)
+                    if (section == null) {
+                        warn("${file.name}: 样式 '$name' 应该是一组样式设置，已跳过")
+                        return@style
+                    }
+                    if (!isValidStyleName(name)) {
+                        warn("${file.name}: 样式名 '$name' 含空白，style-ref 引用不到，已跳过")
+                        return@style
+                    }
+                    val rule = parseStyleSection(section)
+                    val existing = styles.getAsJsonObject(name)
+                    if (existing == null) {
+                        styles.add(name, rule)
+                    } else {
+                        warn("样式 '$name' 在 ${origins[name]} 和 ${file.name} 里都有定义，按文件名顺序合并，${file.name} 覆盖同名设置")
+                        rule.entrySet().forEach { (key, value) -> existing.add(key, value) }
+                    }
+                    origins[name] = file.name
+                }
+            }.onFailure {
+                warn("Failed to load styles ${file.name}: ${it.message}")
+            }
+        }
+        return styles
+    }
+
+    /** style-ref 按空白分隔多个名字，名字本身带空白就引用不到 */
+    private fun isValidStyleName(name: String): Boolean = name.isNotEmpty() && name.none { it.isWhitespace() }
 
     private fun loadDir(dirName: String, defaultResources: List<String>) {
         val dir = ensureDir(dirName, defaultResources)
@@ -105,16 +154,21 @@ object UiConfigurations {
             screen.add("hide-vanilla", array)
         }
 
-        // parse named styles
+        // 本界面的命名样式；与 styles/ 目录同名时客户端逐项叠在全局样式上
         val stylesObj = JsonObject()
         config.getConfigurationSection("styles")?.getKeys(false)?.forEach { name ->
             val ruleSection = config.getConfigurationSection("styles.$name") ?: return@forEach
+            if (!isValidStyleName(name)) {
+                warn("界面 '$screenId' 的样式名 '$name' 含空白，style-ref 引用不到，已跳过")
+                return@forEach
+            }
             stylesObj.add(name, parseStyleSection(ruleSection))
         }
         screen.add("styles", stylesObj)
+        val styleNames = globalStyles.keySet() + stylesObj.keySet()
 
         // parse root component tree
-        config.getConfigurationSection("root")?.let { screen.add("root", parseNode(it, screenId, warn)) }
+        config.getConfigurationSection("root")?.let { screen.add("root", parseNode(it, screenId, styleNames, warn)) }
         parseScripts(screenId, config.get("script"), warn)?.let { screen.add("scripts", it) }
         return screen
     }
@@ -168,17 +222,23 @@ object UiConfigurations {
         return file.takeIf { it.isFile }
     }
 
-    private fun parseNode(section: org.bukkit.configuration.ConfigurationSection, screenId: String, warn: (String) -> Unit): JsonObject {
+    private fun parseNode(
+        section: org.bukkit.configuration.ConfigurationSection,
+        screenId: String,
+        styleNames: Set<String>,
+        warn: (String) -> Unit
+    ): JsonObject {
         val node = JsonObject()
         val type = section.getString("type") ?: "panel"
         node.addProperty("type", type)
-        checkTypedKeys(screenId, type, section.getString("id"), section::contains, warn)
+        val label = nodeLabel(screenId, type, section.getString("id"))
+        checkTypedKeys(label, type, section::contains, warn)
 
         section.getString("id")?.let { node.addProperty("id", it) }
         textValue(section.get("text"))?.let { node.addProperty("text", it) }
         section.getString("action")?.let { node.addProperty("action", it) }
         section.getString("texture")?.let { node.addProperty("texture", it) }
-        section.getString("style-ref")?.let { node.addProperty("style-ref", it) }
+        styleRefValue(section.get("style-ref"), label, styleNames, warn)?.let { node.addProperty("style-ref", it) }
         section.getString("value")?.let { node.addProperty("value", it) }
         section.getString("placeholder")?.let { node.addProperty("placeholder", it) }
         section.getString("on-change")?.let { node.addProperty("on-change", it) }
@@ -201,7 +261,7 @@ object UiConfigurations {
         if (!childrenList.isNullOrEmpty()) {
             val childrenArray = JsonArray()
             childrenList.filterIsInstance<Map<*, *>>().forEach { map ->
-                childrenArray.add(parseNodeFromMap(map, screenId, warn))
+                childrenArray.add(parseNodeFromMap(map, screenId, styleNames, warn))
             }
             node.add("children", childrenArray)
         }
@@ -209,17 +269,18 @@ object UiConfigurations {
     }
 
     /** Parse a node directly from a raw YAML map (used for list-based children). */
-    private fun parseNodeFromMap(map: Map<*, *>, screenId: String, warn: (String) -> Unit): JsonObject {
+    private fun parseNodeFromMap(map: Map<*, *>, screenId: String, styleNames: Set<String>, warn: (String) -> Unit): JsonObject {
         val node = JsonObject()
         val type = map["type"]?.toString() ?: "panel"
         node.addProperty("type", type)
-        checkTypedKeys(screenId, type, map["id"]?.toString(), { map.containsKey(it) }, warn)
+        val label = nodeLabel(screenId, type, map["id"]?.toString())
+        checkTypedKeys(label, type, { map.containsKey(it) }, warn)
 
         map["id"]?.toString()?.let { node.addProperty("id", it) }
         textValue(map["text"])?.let { node.addProperty("text", it) }
         map["action"]?.toString()?.let { node.addProperty("action", it) }
         map["texture"]?.toString()?.let { node.addProperty("texture", it) }
-        map["style-ref"]?.toString()?.let { node.addProperty("style-ref", it) }
+        styleRefValue(map["style-ref"], label, styleNames, warn)?.let { node.addProperty("style-ref", it) }
         map["value"]?.toString()?.let { node.addProperty("value", it) }
         map["placeholder"]?.toString()?.let { node.addProperty("placeholder", it) }
         map["on-change"]?.toString()?.let { node.addProperty("on-change", it) }
@@ -237,7 +298,7 @@ object UiConfigurations {
         @Suppress("UNCHECKED_CAST")
         (map["children"] as? List<*>)?.filterIsInstance<Map<*, *>>()?.takeIf { it.isNotEmpty() }?.let { children ->
             val childrenArray = JsonArray()
-            children.forEach { childMap -> childrenArray.add(parseNodeFromMap(childMap, screenId, warn)) }
+            children.forEach { childMap -> childrenArray.add(parseNodeFromMap(childMap, screenId, styleNames, warn)) }
             node.add("children", childrenArray)
         }
 
@@ -248,27 +309,42 @@ object UiConfigurations {
      * 客户端只有 button 认 `action` / `key`、只有 input 认 `on-change` / `password`，
      * 写在别的节点上会被直接忽略，加载时提示
      */
-    private fun checkTypedKeys(
-        screenId: String,
-        type: String,
-        id: String?,
-        has: (String) -> Boolean,
-        warn: (String) -> Unit
-    ) {
-        val node = if (id.isNullOrEmpty()) "$type 节点" else "$type 节点（id: $id）"
+    private fun checkTypedKeys(label: String, type: String, has: (String) -> Boolean, warn: (String) -> Unit) {
         if (has("action") && type != "button") {
-            warn("界面 '$screenId' 的 $node 写了 action，只有 button 会执行；贴图按钮写成 type: button、text: \"\" 加 style.background: url(...)")
+            warn("$label 写了 action，只有 button 会执行；贴图按钮写成 type: button、text: \"\" 加 style.background: url(...)")
         }
         if (has("on-change") && type != "input") {
-            warn("界面 '$screenId' 的 $node 写了 on-change，只有 input 会执行")
+            warn("$label 写了 on-change，只有 input 会执行")
         }
         if (has("key") && type != "button") {
-            warn("界面 '$screenId' 的 $node 写了 key，只有 button 认快捷键")
+            warn("$label 写了 key，只有 button 认快捷键")
         }
         if (has("password") && type != "input") {
-            warn("界面 '$screenId' 的 $node 写了 password，只有 input 会遮罩")
+            warn("$label 写了 password，只有 input 会遮罩")
         }
     }
+
+    /** 告警里指代节点：`界面 'x' 的 button 节点（id: ok）` */
+    private fun nodeLabel(screenId: String, type: String, id: String?): String =
+        if (id.isNullOrEmpty()) "界面 '$screenId' 的 $type 节点" else "界面 '$screenId' 的 $type 节点（id: $id）"
+
+    /**
+     * `style-ref`：一个名字，或列表 / 空格分隔的多个名字，客户端从左到右叠加。
+     * 下发为空格连接的字符串，旧客户端只是认不出这个样式；本界面 styles 与 styles/ 目录里都没有的名字加载时提示
+     */
+    private fun styleRefValue(raw: Any?, label: String, styleNames: Set<String>, warn: (String) -> Unit): String? {
+        val names = when (raw) {
+            null -> return null
+            is List<*> -> raw.mapNotNull { it?.toString() }
+            else -> listOf(raw.toString())
+        }.flatMap { it.trim().split(WHITESPACE) }.filter { it.isNotEmpty() }
+        names.filter { it !in styleNames }.forEach {
+            warn("$label 引用的样式 '$it' 不存在（本界面 styles 和 styles/ 目录里都没有）")
+        }
+        return names.takeIf { it.isNotEmpty() }?.joinToString(" ")
+    }
+
+    private val WHITESPACE = Regex("\\s+")
 
     /**
      * text / tooltip 的多行写法：YAML 列表按行拼成带 `\n` 的字符串，`|` 块本身就带 `\n`。
