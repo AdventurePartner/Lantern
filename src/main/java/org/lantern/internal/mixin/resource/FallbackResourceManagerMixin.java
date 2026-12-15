@@ -15,7 +15,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Predicate;
@@ -109,6 +111,32 @@ public abstract class FallbackResourceManagerMixin {
             }
         });
 
+        cir.setReturnValue(merged);
+    }
+
+    /**
+     * 按前缀列出同名文件的整叠（字体 font/*.json 等按包叠加的资源走这里）：
+     * 动态资源接在末尾，即优先级最高，与 getResource HEAD 注入一致。
+     */
+    @Inject(method = "listResourceStacks", at = @At("RETURN"), cancellable = true)
+    private void lantern$listResourceStacks(String path, Predicate<ResourceLocation> predicate, CallbackInfoReturnable<Map<ResourceLocation, List<Resource>>> cir) {
+        Map<ResourceLocation, ? extends IResourceWrapper> dynamicResources = ResourceHandler.INSTANCE.listDynamicResources(namespace, path);
+        if (dynamicResources.isEmpty()) {
+            return;
+        }
+        Map<ResourceLocation, List<Resource>> merged = new HashMap<>(cir.getReturnValue());
+        dynamicResources.forEach((location, wrapper) -> {
+            if (!predicate.test(location)) {
+                return;
+            }
+            if (!wrapper.isAvailable()) {
+                Lantern.logger.warn("[Lantern] Local pack file no longer exists, skipping: {}", location);
+                return;
+            }
+            List<Resource> stack = new ArrayList<>(merged.getOrDefault(location, List.of()));
+            stack.add(new Resource(LanternVirtualPackResources.INSTANCE, wrapper::getResource));
+            merged.put(location, stack);
+        });
         cir.setReturnValue(merged);
     }
 }
