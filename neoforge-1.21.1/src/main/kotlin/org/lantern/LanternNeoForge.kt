@@ -1,7 +1,9 @@
 package org.lantern
 
+import com.mojang.blaze3d.vertex.DefaultVertexFormat
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.LayeredDraw
+import net.minecraft.client.renderer.ShaderInstance
 import net.minecraft.client.renderer.entity.EntityRendererProvider
 import net.minecraft.client.renderer.entity.player.PlayerRenderer
 import net.minecraft.core.registries.Registries
@@ -15,6 +17,7 @@ import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent
 import net.neoforged.neoforge.client.event.EntityRenderersEvent
 import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent
+import net.neoforged.neoforge.client.event.RegisterShadersEvent
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers
 import net.neoforged.neoforge.registries.RegisterEvent
 import org.lantern.costume.renderer.CostumeRenderLayer
@@ -30,6 +33,7 @@ import org.lantern.model.block.TrackedBarrelRenderer
 import org.lantern.platform.IdentifierBridge
 import org.lantern.platform.NeoForgeClientListener
 import org.lantern.platform.NeoForgePacketNetwork
+import org.lantern.uix.backdrop.BackdropRenderer
 import org.lantern.uix.renderer.HudRenderer
 import org.slf4j.LoggerFactory
 import java.util.function.Consumer
@@ -67,6 +71,7 @@ class LanternNeoForge(modBus: IEventBus) {
             }
         )
         modBus.addListener(RegisterGuiLayersEvent::class.java, Consumer<RegisterGuiLayersEvent>(::registerGuiLayers))
+        modBus.addListener(RegisterShadersEvent::class.java, Consumer<RegisterShadersEvent>(::registerShaders))
 
         NeoForgePacketNetwork.register(modBus)
         FeatureHooks.register(NeoForgePacketNetwork::sendUiScriptFrame)
@@ -86,6 +91,16 @@ class LanternNeoForge(modBus: IEventBus) {
                 renderer.addLayer(CostumeRenderLayer(renderer))
             }
         }
+    }
+
+    /** 毛玻璃模糊用的两个核心着色器（assets/lantern/shaders/core/），资源重载后回调给新实例 */
+    private fun registerShaders(event: RegisterShadersEvent) {
+        event.registerShader(
+            ShaderInstance(event.resourceProvider, IdentifierBridge.of(Lantern.MOD_ID, "lantern_backdrop_down"), DefaultVertexFormat.POSITION)
+        ) { BackdropRenderer.downShader = it }
+        event.registerShader(
+            ShaderInstance(event.resourceProvider, IdentifierBridge.of(Lantern.MOD_ID, "lantern_backdrop_up"), DefaultVertexFormat.POSITION)
+        ) { BackdropRenderer.upShader = it }
     }
 
     private fun registerGuiLayers(event: RegisterGuiLayersEvent) {

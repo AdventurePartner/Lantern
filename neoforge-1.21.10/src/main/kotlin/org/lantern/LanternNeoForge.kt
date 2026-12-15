@@ -8,6 +8,7 @@ import net.neoforged.neoforge.client.event.AddClientReloadListenersEvent
 import net.neoforged.neoforge.client.event.EntityRenderersEvent
 import net.neoforged.neoforge.client.event.ModelEvent
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent
+import net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent
 import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent
 import net.neoforged.neoforge.client.gui.GuiLayer
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers
@@ -25,6 +26,7 @@ import org.lantern.neoforge.CostumeRenderRegistration
 import org.lantern.platform.IdentifierBridge
 import org.lantern.platform.NeoForgeClientEvents
 import org.lantern.platform.NeoForgePacketNetwork
+import org.lantern.uix.backdrop.BackdropRenderer
 import org.lantern.uix.renderer.HudRenderer
 import org.slf4j.LoggerFactory
 import java.util.function.Consumer
@@ -103,6 +105,14 @@ class LanternNeoForge(modBus: IEventBus) {
         modBus.addListener(
             ModelEvent.ModifyBakingResult::class.java,
             Consumer<ModelEvent.ModifyBakingResult>(LanternItemModels::modifyBakingResult)
+        )
+        // 毛玻璃模糊的两条管线，随资源重载预编译
+        modBus.addListener(
+            RegisterRenderPipelinesEvent::class.java,
+            Consumer<RegisterRenderPipelinesEvent> { event ->
+                event.registerPipeline(BackdropRenderer.DOWN_PIPELINE)
+                event.registerPipeline(BackdropRenderer.UP_PIPELINE)
+            }
         )
         Lantern.logger.info("Lantern NeoForge 1.21.10 initialized successfully")
     }

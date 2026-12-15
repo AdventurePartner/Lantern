@@ -14,6 +14,8 @@ enum class StyleProperty(val key: String) {
     BORDER_RADIUS("border-radius"),
     BORDER_WIDTH("border-width"),
     BORDER_COLOR("border-color"),
+    // 毛玻璃：blur(N) 把组件区域背后的世界画面模糊后垫在背景之下，所有组件通用
+    BACKDROP_FILTER("backdrop-filter"),
     PLACEHOLDER_COLOR("placeholder-color"),
     OPACITY("opacity"),
     VISIBLE("visible"),

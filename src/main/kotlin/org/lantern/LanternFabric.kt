@@ -6,7 +6,10 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents
+import net.fabricmc.fabric.api.client.rendering.v1.CoreShaderRegistrationCallback
 import net.fabricmc.fabric.api.client.rendering.v1.LivingEntityFeatureRendererRegistrationCallback
+import com.mojang.blaze3d.vertex.DefaultVertexFormat
+import org.lantern.uix.backdrop.BackdropRenderer
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper
@@ -102,6 +105,7 @@ class LanternFabric : ClientModInitializer {
 
         // 注册资源重载监听器
         registerResourceReloadListener()
+        registerBackdropShaders()
 
         Lantern.logger.info("Lantern Fabric initialized successfully!")
     }
@@ -184,6 +188,18 @@ class LanternFabric : ClientModInitializer {
                 @Suppress("UNCHECKED_CAST")
                 val parent = entityRenderer as RenderLayerParent<AbstractClientPlayer, PlayerModel<AbstractClientPlayer>>
                 registrationHelper.register(CostumeRenderLayer(parent))
+            }
+        }
+    }
+
+    /** 毛玻璃模糊用的两个核心着色器（assets/lantern/shaders/core/），资源重载后回调给新实例 */
+    private fun registerBackdropShaders() {
+        CoreShaderRegistrationCallback.EVENT.register { context ->
+            context.register(IdentifierBridge.of(Lantern.MOD_ID, "lantern_backdrop_down"), DefaultVertexFormat.POSITION) {
+                BackdropRenderer.downShader = it
+            }
+            context.register(IdentifierBridge.of(Lantern.MOD_ID, "lantern_backdrop_up"), DefaultVertexFormat.POSITION) {
+                BackdropRenderer.upShader = it
             }
         }
     }

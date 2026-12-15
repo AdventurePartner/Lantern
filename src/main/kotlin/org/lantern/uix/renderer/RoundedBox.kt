@@ -67,6 +67,18 @@ object RoundedBox {
         GuiPose.pop(graphics)
     }
 
+    /**
+     * 外形（不分描边）的色块：物理像素 [w]×[h]、圆角 [r]，逐块给出 (x0, y0, x1, y1, 覆盖率)。
+     * 毛玻璃按它取样，圆角与边缘平滑和 [paint] 画出来的一致。
+     */
+    fun forEachShapeSpan(w: Int, h: Int, r: Float, action: (Int, Int, Int, Int, Float) -> Unit) {
+        if (w <= 0 || h <= 0) return
+        val radius = r.coerceIn(0f, min(w, h) / 2f)
+        val key = Key(w, h, (radius * 100f).roundToInt(), 0, true)
+        val spans = synchronized(cache) { cache.getOrPut(key) { build(w, h, radius, 0, true) } }
+        for (span in spans) action(span.x0, span.y0, span.x1, span.y1, span.coverage)
+    }
+
     private fun build(w: Int, h: Int, r: Float, b: Int, hasFill: Boolean): List<Span> {
         val spans = ArrayList<Span>()
         val innerR = max(r - b, 0f)

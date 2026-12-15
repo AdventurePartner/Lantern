@@ -1,6 +1,7 @@
 package org.lantern.uix.renderer
 
 import net.minecraft.client.gui.GuiGraphics
+import org.lantern.uix.backdrop.BackdropGlass
 import org.lantern.uix.renderer.impl.ImageRenderer
 import org.lantern.uix.style.Background
 import org.lantern.uix.style.StyleProperty
@@ -17,6 +18,7 @@ object BackgroundPainter {
     /**
      * 按 style 画组件背景与描边：`background` 未配置时画该组件的 [default]；
      * `border-radius` 只对纯色背景与描边生效，贴图背景和组件自带外观仍是直角。
+     * 写了 `backdrop-filter` 时先按同一圆角垫一层毛玻璃。
      */
     fun paint(
         graphics: GuiGraphics,
@@ -32,6 +34,7 @@ object BackgroundPainter {
         val background = Background.resolve(style, default)
         val radius = radius(style, width, height)
         val border = border(style, defaultBorder)
+        BackdropGlass.paint(graphics, style, x, y, width, height, radius)
         if (radius <= 0f && border == null) {
             paint(graphics, background, x, y, width, height)
             return

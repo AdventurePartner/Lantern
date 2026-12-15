@@ -4,6 +4,7 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.renderer.GameRenderer;
 import org.lantern.camera.control.CameraPick;
 import org.lantern.core.camera.CameraControl;
+import org.lantern.uix.backdrop.BackdropRenderer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -35,5 +36,14 @@ public abstract class GameRendererMixin {
     @Inject(method = "pick(F)V", at = @At("TAIL"))
     private void lantern$recomputePick(float partialTick, CallbackInfo ci) {
         CameraPick.recompute(partialTick);
+    }
+
+    /**
+     * 毛玻璃（backdrop-filter）：render 在世界与手持物画完后 new GuiGraphics 开始画界面，
+     * 这里先把主画面模糊好；1.21.1 与 1.20.1 的 render 都只有这一处 new GuiGraphics
+     */
+    @Inject(method = "render", at = @At(value = "NEW", target = "net/minecraft/client/gui/GuiGraphics"))
+    private void lantern$captureBackdrop(CallbackInfo ci) {
+        BackdropRenderer.capture();
     }
 }

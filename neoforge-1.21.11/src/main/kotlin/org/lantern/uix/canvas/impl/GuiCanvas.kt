@@ -9,6 +9,7 @@ import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.network.chat.Component
 import org.lantern.uix.BaseComponent
 import org.lantern.uix.IComponent
+import org.lantern.uix.backdrop.BackdropGlass
 import org.lantern.uix.canvas.GuiOptions
 import org.lantern.uix.enums.MountPoint
 import org.lantern.uix.event.EventDispatcher
@@ -21,6 +22,7 @@ import org.lantern.uix.renderer.BackgroundPainter
 import org.lantern.uix.renderer.TooltipRenderer
 import org.lantern.uix.renderer.WidgetRendererRegistry
 import org.lantern.uix.script.ScriptRuntime
+import org.lantern.uix.style.Background
 import org.lantern.uix.widget.IWidget
 
 class GuiCanvas(
@@ -67,7 +69,12 @@ class GuiCanvas(
         LayoutCache.getOrCompute(rootWidget, width, height)
         EventDispatcher.pointerFrame(mouseX, mouseY)
         InventorySlotInteraction.frame(rootWidget, mouseX, mouseY)
-        WidgetRendererRegistry.render(rootWidget, graphics, mouseX, mouseY, partialTick)
+        BackdropGlass.canvasTint = (options.backdrop as? Background.Color)?.argb
+        try {
+            WidgetRendererRegistry.render(rootWidget, graphics, mouseX, mouseY, partialTick)
+        } finally {
+            BackdropGlass.canvasTint = null
+        }
         EventDispatcher.updateHover(this, mouseX, mouseY)
         TooltipRenderer.renderTooltipPass(rootWidget, graphics, mouseX, mouseY)
         renderCarriedItem(graphics, mouseX, mouseY)

@@ -39,4 +39,16 @@ public abstract class GameRendererMixin {
     private void lantern$recomputePick(float partialTick, CallbackInfo ci) {
         org.lantern.camera.control.CameraPick.recompute(partialTick);
     }
+
+    /**
+     * 毛玻璃（backdrop-filter）：render 在世界与手持物画完后 reset 界面状态、开始收集本帧界面，
+     * 帧末 guiRenderer.render 才真正绘制；这里先把主画面模糊好，本帧收集的取样块直接用
+     */
+    @Inject(
+        method = "render",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/render/state/GuiRenderState;reset()V")
+    )
+    private void lantern$captureBackdrop(CallbackInfo ci) {
+        org.lantern.uix.backdrop.BackdropRenderer.capture();
+    }
 }

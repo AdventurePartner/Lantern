@@ -1,6 +1,8 @@
 package org.lantern.uix.renderer
 
 import net.minecraft.client.gui.GuiGraphics
+import org.joml.Vector2f
+import org.joml.Vector3f
 
 /**
  * 共享渲染代码用的位姿推入/变换/弹出（PoseStack 版：Fabric 1.21.1、NeoForge 1.21.1 与 Forge 1.20.1 共用；
@@ -22,5 +24,11 @@ object GuiPose {
 
     fun scale(graphics: GuiGraphics, sx: Float, sy: Float) {
         graphics.pose().scale(sx, sy, 1f)
+    }
+
+    /** 当前位姿下的局部坐标换算成屏幕上的 GUI 坐标。 */
+    fun toScreen(graphics: GuiGraphics, x: Float, y: Float): Vector2f {
+        val point = graphics.pose().last().pose().transformPosition(x, y, 0f, Vector3f())
+        return Vector2f(point.x, point.y)
     }
 }

@@ -1,6 +1,8 @@
 package org.lantern
 
+import com.mojang.blaze3d.vertex.DefaultVertexFormat
 import net.minecraft.client.Minecraft
+import net.minecraft.client.renderer.ShaderInstance
 import net.minecraft.client.renderer.entity.EntityRendererProvider
 import net.minecraft.client.renderer.entity.player.PlayerRenderer
 import net.minecraft.server.packs.resources.ResourceManager
@@ -9,6 +11,7 @@ import net.minecraft.world.level.block.entity.BlockEntityType
 import net.minecraftforge.client.event.EntityRenderersEvent
 import net.minecraftforge.client.event.RegisterClientReloadListenersEvent
 import net.minecraftforge.client.event.RegisterGuiOverlaysEvent
+import net.minecraftforge.client.event.RegisterShadersEvent
 import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay
 import net.minecraftforge.common.MinecraftForge
 import net.minecraftforge.fml.common.Mod
@@ -26,6 +29,8 @@ import org.lantern.model.block.LanternBlockRenderer
 import org.lantern.model.block.TrackedBarrelRenderer
 import org.lantern.platform.ForgeClientListener
 import org.lantern.platform.ForgePacketNetwork
+import org.lantern.platform.IdentifierBridge
+import org.lantern.uix.backdrop.BackdropRenderer
 import org.lantern.uix.renderer.HudRenderer
 import org.slf4j.LoggerFactory
 import software.bernie.geckolib.GeckoLib
@@ -49,6 +54,7 @@ class LanternForge {
         modBus.addListener(Consumer<EntityRenderersEvent.AddLayers> { event -> registerLayers(event) })
         modBus.addListener(Consumer<RegisterClientReloadListenersEvent> { event -> registerReloadListeners(event) })
         modBus.addListener(Consumer<RegisterGuiOverlaysEvent> { event -> registerGuiOverlays(event) })
+        modBus.addListener(Consumer<RegisterShadersEvent> { event -> registerShaders(event) })
 
         ForgePacketNetwork.registerPackets()
         org.lantern.feature.FeatureHooks.register(ForgePacketNetwork::sendUiScriptFrame)
@@ -75,6 +81,16 @@ class LanternForge {
                 renderer.addLayer(CostumeRenderLayer(renderer))
             }
         }
+    }
+
+    /** 毛玻璃模糊用的两个核心着色器（assets/lantern/shaders/core/），资源重载后回调给新实例 */
+    private fun registerShaders(event: RegisterShadersEvent) {
+        event.registerShader(
+            ShaderInstance(event.resourceProvider, IdentifierBridge.of(Lantern.MOD_ID, "lantern_backdrop_down"), DefaultVertexFormat.POSITION)
+        ) { BackdropRenderer.downShader = it }
+        event.registerShader(
+            ShaderInstance(event.resourceProvider, IdentifierBridge.of(Lantern.MOD_ID, "lantern_backdrop_up"), DefaultVertexFormat.POSITION)
+        ) { BackdropRenderer.upShader = it }
     }
 
     private fun registerReloadListeners(event: RegisterClientReloadListenersEvent) {

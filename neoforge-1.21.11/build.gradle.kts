@@ -86,7 +86,10 @@ sourceSets {
             "org/lantern/uix/renderer/TooltipRenderer.kt",
             "org/lantern/uix/renderer/impl/ImageRenderer.kt",
             "org/lantern/uix/renderer/impl/PanelRenderer.kt",
-            "org/lantern/worldimage/WorldImageRenderer.kt"
+            "org/lantern/worldimage/WorldImageRenderer.kt",
+            // 毛玻璃的 GL 实现，本模块有 blaze3d 同 FQN 副本
+            "org/lantern/uix/backdrop/BackdropRenderer.kt",
+            "org/lantern/uix/backdrop/BackdropVertices.kt"
         )
         resources.setSrcDirs(listOf(project.file("src/main/resources")))
     }
@@ -131,6 +134,8 @@ tasks {
 
         from(rootProject.file("src/main/resources/assets")) {
             into("assets")
+            // 根目录的是 1.21.1 / 1.20.1 格式的核心着色器，本模块用 shaders/backdrop/ 下的管线着色器
+            exclude("lantern/shaders/**")
         }
         filesMatching("META-INF/neoforge.mods.toml") {
             expand(

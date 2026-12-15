@@ -1,0 +1,16 @@
+{
+    "blend": {
+        "func": "add",
+        "srcrgb": "srcalpha",
+        "dstrgb": "1-srcalpha"
+    },
+    "vertex": "lantern:lantern_backdrop",
+    "fragment": "lantern:lantern_backdrop_down",
+    "attributes": [ "Position" ],
+    "samplers": [
+        { "name": "InSampler" }
+    ],
+    "uniforms": [
+        { "name": "Offset", "type": "float", "count": 1, "values": [ 1.0 ] }
+    ]
+}
