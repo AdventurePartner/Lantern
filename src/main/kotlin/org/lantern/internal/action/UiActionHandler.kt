@@ -54,6 +54,6 @@ object UiActionHandler {
         ) {
             player.closeContainer()
         }
-        mc.setScreen(org.lantern.uix.canvas.impl.GuiCanvas(screenId, entry.rootWidget))
+        mc.setScreen(org.lantern.uix.canvas.impl.GuiCanvas(screenId, entry.rootWidget, entry.gui))
     }
 }

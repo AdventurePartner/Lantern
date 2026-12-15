@@ -43,6 +43,8 @@ root:
 | `cancel-vanilla-bg` | 只给容器 `overlay` 用，`true` 时不画原版面板背景 |
 | `cancel-vanilla-labels` | 只给容器 `overlay` 用，`true` 时不画原版面板上的标题文字（界面标题、「物品栏」、背包的「合成」等）；和 `cancel-vanilla-bg` 互不影响，自绘背景时通常两个都写 |
 | `hide-vanilla-slots` | 只给容器 `overlay` 用，`true` 时原版槽位（含玩家背包）只留 `slot` 节点声明过的，其余全部隐藏，见[容器 overlay：移动原版槽位](slots.md#容器-overlay移动原版槽位) |
+| `backdrop` | 只给 `gui` 用，界面后面整屏铺的遮罩，写法同 `background`；不填时是半透明黑 `#80000000`，写 `none` 不变暗 |
+| `close-on-esc` | 只给 `gui` 用，写 `false` 时按 ESC 不关闭界面，见[不让 ESC 关闭](#不让-esc-关闭) |
 | `placeholders` | 要使用的变量插件文字，例如 `%player_name%` |
 | `update-interval` | 变量刷新间隔，单位是毫秒；不填时是 2000 |
 | `styles` | 复用外观，避免一段颜色和尺寸反复写，见[复用外观](styling.md#复用外观) |
@@ -124,6 +126,21 @@ root:
 ```
 
 `gui` 里可以放 [`slot` 节点](slots.md#物品格-slot)让玩家直接操作背包格子。
+
+打开 `gui` 时游戏不会暂停，界面后面默认压一层半透明黑。想让界面直接浮在游戏画面上，写 `backdrop: none`；
+也可以换成别的颜色或整屏贴图：
+
+```yml
+id: register
+screen-type: gui
+backdrop: none            # 或 "#40000000"、"url(lantern:textures/ui/bg.png)"
+```
+
+#### 不让 ESC 关闭
+
+注册、登录这类必须完成的界面可以写 `close-on-esc: false`，按 ESC 不再关闭。
+界面只能经按钮的 `close` 动作、脚本 `ui.close()`、或服务端打开别的界面来关闭，**一定要留一条关闭的路**，
+否则玩家只能退出游戏。输入框正在输入时按 ESC 仍然只是取消输入。
 
 ### 贴在已有界面上 `overlay`
 

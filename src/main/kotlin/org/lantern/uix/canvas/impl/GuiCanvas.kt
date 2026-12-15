@@ -6,12 +6,14 @@ import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 import org.lantern.uix.BaseComponent
 import org.lantern.uix.IComponent
+import org.lantern.uix.canvas.GuiOptions
 import org.lantern.uix.enums.MountPoint
 import org.lantern.uix.event.EventDispatcher
 import org.lantern.uix.event.MouseEvent
 import org.lantern.uix.input.FocusManager
 import org.lantern.uix.interaction.InventorySlotInteraction
 import org.lantern.uix.layout.LayoutCache
+import org.lantern.uix.renderer.BackgroundPainter
 import org.lantern.uix.renderer.TooltipRenderer
 import org.lantern.uix.renderer.WidgetRendererRegistry
 import org.lantern.uix.script.ScriptRuntime
@@ -19,7 +21,8 @@ import org.lantern.uix.widget.IWidget
 
 class GuiCanvas(
     private val screenId: String,
-    private val rootWidget: IWidget
+    private val rootWidget: IWidget,
+    private val options: GuiOptions = GuiOptions.DEFAULT
 ) : Screen(Component.literal(screenId)), IComponent {
 
     private val delegate = object : BaseComponent() {
@@ -65,8 +68,8 @@ class GuiCanvas(
     override fun render(guiGraphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         val screenWidth = (this as Screen).width
         val screenHeight = (this as Screen).height
-        // Manual dim overlay — drawn directly without triggering blur hooks
-        guiGraphics.fill(0, 0, screenWidth, screenHeight, 0x80000000.toInt())
+        // 背景遮罩（backdrop）手动画，不触发原版模糊与其他模组挂在 renderBackground 上的东西
+        BackgroundPainter.paint(guiGraphics, options.backdrop, 0, 0, screenWidth, screenHeight)
         LayoutCache.getOrCompute(rootWidget, screenWidth, screenHeight)
         EventDispatcher.pointerFrame(mouseX, mouseY)
         InventorySlotInteraction.frame(rootWidget, mouseX, mouseY)
@@ -139,6 +142,9 @@ class GuiCanvas(
     }
 
     override fun isPauseScreen(): Boolean = false
+
+    /** `close-on-esc: false`：ESC 不关闭，只能经 close 动作、ui.close() 或服务端关闭 */
+    override fun shouldCloseOnEsc(): Boolean = options.closeOnEsc
 
     private companion object {
         /** 与原版容器界面手上物品同高：盖过格子里的物品，低于提示框（400）。 */

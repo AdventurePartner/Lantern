@@ -156,6 +156,17 @@ class UiConfigurationsTest {
         assertEquals("script:btn1", root.getAsJsonArray("children")[0].asJsonObject.get("action").asString)
     }
 
+    @Test
+    fun `gui backdrop and close-on-esc are sent only when set`() {
+        val screen = parseYaml("id: register\nscreen-type: gui\nbackdrop: none\nclose-on-esc: false\nroot:\n  type: panel", mutableListOf())
+        assertEquals("none", screen.get("backdrop").asString)
+        assertEquals(false, screen.get("close-on-esc").asBoolean)
+
+        val plain = parseYaml("id: plain\nscreen-type: gui\nroot:\n  type: panel", mutableListOf())
+        assertNull(plain.get("backdrop"))
+        assertNull(plain.get("close-on-esc"))
+    }
+
     private fun parseYaml(text: String, warnings: MutableList<String>): JsonObject {
         val config = YamlConfiguration.loadConfiguration(StringReader(text))
         return UiConfigurations.parseScreen(config) { warnings.add(it) }

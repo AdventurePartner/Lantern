@@ -2,6 +2,7 @@ package org.lantern.internal.storage
 
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.inventory.InventoryScreen
+import org.lantern.uix.canvas.GuiOptions
 import org.lantern.uix.hud.VanillaHudElement
 import org.lantern.uix.hud.VanillaHudPlacement
 import org.lantern.uix.hud.VanillaHudVisibility
@@ -34,7 +35,9 @@ data class UiScreenEntry(
     val hideVanilla: Set<VanillaHudElement> = emptySet(),
     val showInChat: Boolean = false,
     val cancelVanillaLabels: Boolean = false,
-    val hideVanillaSlots: Boolean = false
+    val hideVanillaSlots: Boolean = false,
+    /** 只对 gui 生效：背景遮罩、ESC 是否关闭 */
+    val gui: GuiOptions = GuiOptions.DEFAULT
 )
 
 /**
@@ -80,11 +83,12 @@ object UiScreenStorage {
         hideVanilla: Set<VanillaHudElement> = emptySet(),
         showInChat: Boolean = false,
         cancelVanillaLabels: Boolean = false,
-        hideVanillaSlots: Boolean = false
+        hideVanillaSlots: Boolean = false,
+        gui: GuiOptions = GuiOptions.DEFAULT
     ) {
         screens[id] = UiScreenEntry(
             rootWidget, type, matchTitle, matchScreen, index, cancelVanillaBg, hideVanilla, showInChat,
-            cancelVanillaLabels, hideVanillaSlots
+            cancelVanillaLabels, hideVanillaSlots, gui
         )
         rebuildCache()
     }

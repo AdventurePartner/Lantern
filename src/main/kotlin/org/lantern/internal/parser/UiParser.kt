@@ -6,10 +6,12 @@ import com.google.gson.JsonObject
 import org.lantern.Lantern
 import org.lantern.internal.storage.ScreenType
 import org.lantern.internal.storage.UiScreenStorage
+import org.lantern.uix.canvas.GuiOptions
 import org.lantern.uix.event.EventDispatcher
 import org.lantern.uix.layout.LayoutCache
 import org.lantern.uix.layout.LayoutOverrides
 import org.lantern.uix.renderer.SlotLayoutManager
+import org.lantern.uix.style.Background
 import org.lantern.uix.style.StyleProperty
 import org.lantern.uix.style.StyleRule
 import org.lantern.uix.style.StyleSheet
@@ -73,13 +75,18 @@ object UiParser {
             val hideVanillaSlots = screenObj.get("hide-vanilla-slots")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false
             val hideVanilla = parseHideVanilla(id, screenObj.get("hide-vanilla"))
             val showInChat = screenObj.get("show-in-chat")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false
+            val guiOptions = GuiOptions(
+                backdrop = Background.of(screenObj.get("backdrop")?.takeIf { it.isJsonPrimitive }?.asString)
+                    ?: GuiOptions.DEFAULT_BACKDROP,
+                closeOnEsc = screenObj.get("close-on-esc")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: true
+            )
             val styleSheet = screenObj.getAsJsonObject("styles")
                 ?.let { StyleSheet.fromJson(it) } ?: StyleSheet.EMPTY
             val rootObj = screenObj.getAsJsonObject("root") ?: return@forEach
             val rootWidget = parseNode(rootObj, styleSheet)
             UiScreenStorage.put(
                 id, rootWidget, screenType, matchTitle, matchScreen, index,
-                cancelVanillaBg, hideVanilla, showInChat, cancelVanillaLabels, hideVanillaSlots
+                cancelVanillaBg, hideVanilla, showInChat, cancelVanillaLabels, hideVanillaSlots, guiOptions
             )
             styleSheets[id] = styleSheet
             parseScripts(screenObj.get("scripts")).takeIf { it.isNotEmpty() }?.let { scripts[id] = it }

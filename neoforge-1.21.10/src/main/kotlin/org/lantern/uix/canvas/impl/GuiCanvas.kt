@@ -9,12 +9,14 @@ import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.network.chat.Component
 import org.lantern.uix.BaseComponent
 import org.lantern.uix.IComponent
+import org.lantern.uix.canvas.GuiOptions
 import org.lantern.uix.enums.MountPoint
 import org.lantern.uix.event.EventDispatcher
 import org.lantern.uix.event.MouseEvent
 import org.lantern.uix.input.FocusManager
 import org.lantern.uix.interaction.InventorySlotInteraction
 import org.lantern.uix.layout.LayoutCache
+import org.lantern.uix.renderer.BackgroundPainter
 import org.lantern.uix.renderer.TooltipRenderer
 import org.lantern.uix.renderer.WidgetRendererRegistry
 import org.lantern.uix.script.ScriptRuntime
@@ -22,7 +24,8 @@ import org.lantern.uix.widget.IWidget
 
 class GuiCanvas(
     private val screenId: String,
-    private val rootWidget: IWidget
+    private val rootWidget: IWidget,
+    private val options: GuiOptions = GuiOptions.DEFAULT
 ) : Screen(Component.literal(screenId)), IComponent {
     private val delegate = object : BaseComponent() {
         override fun render(arg: GuiGraphics, i: Int, j: Int, f: Float) {
@@ -59,7 +62,7 @@ class GuiCanvas(
     }
 
     override fun render(graphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
-        graphics.fill(0, 0, width, height, 0x80000000.toInt())
+        BackgroundPainter.paint(graphics, options.backdrop, 0, 0, width, height)
         LayoutCache.getOrCompute(rootWidget, width, height)
         EventDispatcher.pointerFrame(mouseX, mouseY)
         InventorySlotInteraction.frame(rootWidget, mouseX, mouseY)
@@ -137,4 +140,7 @@ class GuiCanvas(
     }
 
     override fun isPauseScreen(): Boolean = false
+
+    /** `close-on-esc: false`：ESC 不关闭，只能经 close 动作、ui.close() 或服务端关闭 */
+    override fun shouldCloseOnEsc(): Boolean = options.closeOnEsc
 }

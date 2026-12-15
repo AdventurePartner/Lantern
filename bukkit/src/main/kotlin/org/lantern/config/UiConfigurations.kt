@@ -93,6 +93,9 @@ object UiConfigurations {
         if (config.getBoolean("hide-vanilla-slots", false)) screen.addProperty("hide-vanilla-slots", true)
         // HUD 顶层在聊天栏打开时照常显示并接收鼠标（默认任何界面打开时隐藏）
         if (config.getBoolean("show-in-chat", false)) screen.addProperty("show-in-chat", true)
+        // gui 的背景遮罩（写法同 background，默认半透明黑）与 ESC 是否关闭
+        config.getString("backdrop")?.let { screen.addProperty("backdrop", it) }
+        if (!config.getBoolean("close-on-esc", true)) screen.addProperty("close-on-esc", false)
         // 隐藏原版 HUD 元素（hotbar/health/...，all=全部）；接受列表或单个字符串
         val hideVanilla = config.getList("hide-vanilla")?.mapNotNull { v -> v?.toString() }
             ?: config.getString("hide-vanilla")?.let { listOf(it) }
