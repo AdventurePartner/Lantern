@@ -167,6 +167,32 @@ class UiConfigurationsTest {
         assertNull(plain.get("close-on-esc"))
     }
 
+    @Test
+    fun `button key is sent on both parse paths and warned elsewhere`() {
+        val warnings = mutableListOf<String>()
+
+        val root = parseYaml(
+            """
+            id: keys
+            screen-type: gui
+            root:
+              type: button
+              key: 1
+              children:
+                - type: button
+                  key: "ctrl+s"
+                - type: text
+                  key: "2"
+            """.trimIndent(),
+            warnings
+        ).getAsJsonObject("root")
+
+        assertEquals("1", root.get("key").asString)
+        assertEquals("ctrl+s", root.getAsJsonArray("children")[0].asJsonObject.get("key").asString)
+        assertEquals(1, warnings.size)
+        assertTrue(warnings[0].contains("text 节点") && warnings[0].contains("key"))
+    }
+
     private fun parseYaml(text: String, warnings: MutableList<String>): JsonObject {
         val config = YamlConfiguration.loadConfiguration(StringReader(text))
         return UiConfigurations.parseScreen(config) { warnings.add(it) }

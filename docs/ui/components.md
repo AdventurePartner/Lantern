@@ -143,6 +143,69 @@
 
 `action` 只有按钮会执行。写在图片、文字、面板等其它节点上不会生效，服务端加载时会在后台打一条警告。
 
+### 键盘快捷键 `key`
+
+在弹出界面（`screen-type: gui`）里，按钮写了 `key` 后，按这个键就等于点一下按钮（先跑脚本的点击处理，再执行 `action`）：
+
+```yml
+- type: button
+  text: "确定"
+  key: "1"
+  action: "script:submit"
+```
+
+- 写法同 [keys.yml](../interaction/keys.md)：`1`、`a`、`f5`、`enter`、`esc`、`space`，组合键用 `+`（如 `ctrl+s`）。
+- 有输入框正在输入时快捷键不生效，按键照常打进输入框；点一下输入框以外的地方就恢复。
+- 按住不放只触发一次。隐藏的按钮（自己或外层 `visible: false` / `display: none`）不触发。
+- 写 `key: esc` 的按钮会接管 ESC，按 ESC 执行这个按钮而不是关闭界面。
+- 同一个键对应多个按钮时触发写在前面的那个；同时写了 `s` 和 `ctrl+s` 时，按 Ctrl+S 只触发后者。
+- 只在 gui 里生效；`key` 写在按钮以外的节点上不会生效，服务端加载时会提示。
+
+### 胶囊按钮、带图标的按钮
+
+按钮里不能再放别的组件。想做「左边一个红色圆圈数字、右边文字」这种按钮，用一个圆角 `div` 画外观，
+最后放一个透明按钮盖在上面负责点击（后写的在上层，先接到点击）：
+
+```yml
+- type: div
+  style:
+    display: flex
+    flex-direction: row
+    align-items: center
+    gap: 8
+    padding-left: 10
+    width: 140
+    height: 26
+    background: "#99202428"
+    border-radius: 999
+    border-color: "#80FFFFFF"
+  children:
+    - type: div
+      style:
+        display: flex
+        justify-content: center
+        align-items: center
+        width: 14
+        height: 14
+        background: "#E53935"
+        border-radius: 999
+      children:
+        - type: text
+          text: "2"
+    - type: text
+      text: "取消"
+    - type: button
+      text: ""
+      key: "2"
+      action: "close"
+      style:
+        position: absolute
+        anchor: top-left
+        width: 100%
+        height: 100%
+        background: none
+```
+
 ### 贴图按钮
 
 想点一张图片，就把它做成按钮：`text` 留空，图片写进 `background`：

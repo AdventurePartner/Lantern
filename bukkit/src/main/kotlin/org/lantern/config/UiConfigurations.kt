@@ -172,7 +172,7 @@ object UiConfigurations {
         val node = JsonObject()
         val type = section.getString("type") ?: "panel"
         node.addProperty("type", type)
-        checkClickKeys(screenId, type, section.getString("id"), section.contains("action"), section.contains("on-change"), warn)
+        checkTypedKeys(screenId, type, section.getString("id"), section::contains, warn)
 
         section.getString("id")?.let { node.addProperty("id", it) }
         textValue(section.get("text"))?.let { node.addProperty("text", it) }
@@ -185,6 +185,8 @@ object UiConfigurations {
         textValue(section.get("tooltip"))?.let { node.addProperty("tooltip", it) }
         section.getString("source")?.let { node.addProperty("source", it) }
         if (section.contains("max-length")) node.addProperty("max-length", section.getInt("max-length"))
+        // button 的快捷键（写法同 keys.yml）
+        section.getString("key")?.let { node.addProperty("key", it) }
         // 节点级 index：兄弟节点间排序，不改变所属渲染层
         if (section.contains("index")) node.addProperty("index", section.getInt("index"))
 
@@ -210,7 +212,7 @@ object UiConfigurations {
         val node = JsonObject()
         val type = map["type"]?.toString() ?: "panel"
         node.addProperty("type", type)
-        checkClickKeys(screenId, type, map["id"]?.toString(), map.containsKey("action"), map.containsKey("on-change"), warn)
+        checkTypedKeys(screenId, type, map["id"]?.toString(), { map.containsKey(it) }, warn)
 
         map["id"]?.toString()?.let { node.addProperty("id", it) }
         textValue(map["text"])?.let { node.addProperty("text", it) }
@@ -223,6 +225,7 @@ object UiConfigurations {
         textValue(map["tooltip"])?.let { node.addProperty("tooltip", it) }
         map["source"]?.toString()?.let { node.addProperty("source", it) }
         (map["max-length"] as? Int)?.let { node.addProperty("max-length", it) }
+        map["key"]?.toString()?.let { node.addProperty("key", it) }
         map["index"]?.toString()?.toIntOrNull()?.let { node.addProperty("index", it) }
 
         @Suppress("UNCHECKED_CAST")
@@ -239,21 +242,26 @@ object UiConfigurations {
         return node
     }
 
-    /** 客户端只有 button 执行 `action`、只有 input 执行 `on-change`，写在别的节点上会被直接忽略，加载时提示 */
-    private fun checkClickKeys(
+    /**
+     * 客户端只有 button 认 `action` / `key`、只有 input 认 `on-change`，
+     * 写在别的节点上会被直接忽略，加载时提示
+     */
+    private fun checkTypedKeys(
         screenId: String,
         type: String,
         id: String?,
-        hasAction: Boolean,
-        hasOnChange: Boolean,
+        has: (String) -> Boolean,
         warn: (String) -> Unit
     ) {
         val node = if (id.isNullOrEmpty()) "$type 节点" else "$type 节点（id: $id）"
-        if (hasAction && type != "button") {
+        if (has("action") && type != "button") {
             warn("界面 '$screenId' 的 $node 写了 action，只有 button 会执行；贴图按钮写成 type: button、text: \"\" 加 style.background: url(...)")
         }
-        if (hasOnChange && type != "input") {
+        if (has("on-change") && type != "input") {
             warn("界面 '$screenId' 的 $node 写了 on-change，只有 input 会执行")
+        }
+        if (has("key") && type != "button") {
+            warn("界面 '$screenId' 的 $node 写了 key，只有 button 认快捷键")
         }
     }
 

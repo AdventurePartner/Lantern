@@ -75,6 +75,7 @@ ui.find('plus').on('click', () => {
 | `tooltip` | 鼠标提示 |
 | `texture` | 图片的贴图 |
 | `value`、`placeholder` | 输入框的内容和提示文字 |
+| `key` | 按钮的[键盘快捷键](components.md#键盘快捷键-key)，写法同 YAML；写 `''` 或 `null` 取消 |
 | `action` | 按钮的 `action`，输入框的 `on-change` |
 | `visible` | `false` 隐藏，仍占位置 |
 | `display` | `'none'` 隐藏且不占位置，`'flex'` 自动排列，`''` 删掉这项 |
@@ -147,8 +148,22 @@ ui.on('open', () => { ... });
 | `close` | 界面关闭时 | 原版界面关闭时 | 不触发 |
 | `tick` | 打开期间每 tick（1 秒 20 次） | 打开期间每 tick | 一直每 tick |
 | `placeholders` | 界面的变量刷新后 | 同左 | 同左 |
+| `keydown` | 按下键盘（没有输入框在输入时） | 不触发 | 不触发 |
 
 `ui.isOpen` 表示界面现在是否打开。
+
+`keydown` 的回调参数有 `key`（键名，写法同按钮的 `key`：`'1'`、`'a'`、`'f5'`、`'enter'`、`'esc'`……，认不出的键是空串）、
+`code`（GLFW 键码）、`shift`、`ctrl`、`alt` 和 `consume()`。按住不放只触发一次。
+调用 `e.consume()` 后，这次按键不再触发按钮快捷键，也不交给原版处理（例如 ESC 不会关闭界面）：
+
+```js
+ui.on('keydown', e => {
+  if (e.key === 'esc') {
+    ui.find('confirm_leave').display = 'flex'; // 先问一句再走
+    e.consume();
+  }
+});
+```
 
 ## 增删组件
 

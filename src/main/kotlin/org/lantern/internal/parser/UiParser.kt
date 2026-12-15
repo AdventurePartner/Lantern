@@ -6,6 +6,7 @@ import com.google.gson.JsonObject
 import org.lantern.Lantern
 import org.lantern.internal.storage.ScreenType
 import org.lantern.internal.storage.UiScreenStorage
+import org.lantern.internal.util.KeySpec
 import org.lantern.uix.canvas.GuiOptions
 import org.lantern.uix.event.EventDispatcher
 import org.lantern.uix.layout.LayoutCache
@@ -154,7 +155,9 @@ object UiParser {
             "button" -> ButtonWidgetImpl(
                 text = readText(node, "text"),
                 action = node.get("action")?.asString ?: ""
-            )
+            ).also { button ->
+                button.key = parseKey(node.get("key")?.takeIf { it.isJsonPrimitive }?.asString)
+            }
             "input" -> InputWidgetImpl(
                 value = node.get("value")?.asString ?: "",
                 placeholder = node.get("placeholder")?.asString ?: "",
@@ -192,6 +195,17 @@ object UiParser {
         }
 
         return widget
+    }
+
+    /** 按钮的 `key`（写法同 keys.yml）；认不出的键名告警后忽略。 */
+    private fun parseKey(raw: String?): KeySpec? {
+        if (raw.isNullOrBlank()) return null
+        val spec = KeySpec.parse(raw)
+        if (!spec.isValid) {
+            Lantern.logger.warn("[Lantern] 按钮的 key '{}' 认不出，写法同 keys.yml（如 1、a、f5、enter、esc、ctrl+s）", raw)
+            return null
+        }
+        return spec
     }
 
     /** 多行文字：服务端把列表拼成带 `\n` 的字符串下发，收到数组时同样按行拼接。 */

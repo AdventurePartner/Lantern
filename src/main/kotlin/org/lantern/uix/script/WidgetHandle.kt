@@ -3,6 +3,7 @@ package org.lantern.uix.script
 import com.google.gson.JsonObject
 import org.lantern.internal.placeholder.PlaceholderStore
 import org.lantern.internal.storage.UiScreenStorage
+import org.lantern.internal.util.KeySpec
 import org.lantern.uix.event.EventDispatcher
 import org.lantern.uix.event.MouseEvent
 import org.lantern.uix.input.FocusManager
@@ -53,6 +54,7 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
             else -> Undefined.instance
         }
         "focused" -> (widget as? InputWidgetImpl)?.focused ?: false
+        "key" -> (widget as? ButtonWidgetImpl)?.let { it.key?.text ?: "" } ?: Undefined.instance
         "hovered" -> widget.hovered
         "visible" -> widget.style.getBoolean(StyleProperty.VISIBLE)
         "display" -> widget.style.getString(StyleProperty.DISPLAY)
@@ -80,6 +82,7 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
                 it.cursorPos = it.cursorPos.coerceIn(0, it.value.length)
             }
             "placeholder" -> (widget as? InputWidgetImpl ?: unsupported(name)).placeholder = text(value)
+            "key" -> (widget as? ButtonWidgetImpl ?: unsupported(name)).key = keySpec(value)
             "action" -> when (widget) {
                 is ButtonWidgetImpl -> widget.action = text(value)
                 is InputWidgetImpl -> widget.onChange = text(value)
@@ -104,6 +107,14 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
     }
 
     // region 属性
+
+    /** 按钮快捷键：空值清除，写法同 keys.yml，认不出的键名报错 */
+    private fun keySpec(value: Any?): KeySpec? {
+        if (isEmpty(value)) return null
+        val spec = KeySpec.parse(text(value))
+        if (!spec.isValid) throw Context.reportRuntimeError("认不出的按键 '${text(value)}'（写法同 keys.yml，如 1、a、f5、enter、esc、ctrl+s）")
+        return spec
+    }
 
     private fun setText(value: Any?) {
         val holder = widget as? ITextHolder ?: unsupported("text")
@@ -219,7 +230,7 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
 
         private val PROPERTIES = setOf(
             "id", "type", "screen", "text", "tooltip", "texture", "value", "placeholder", "action", "focused",
-            "hovered", "visible", "display", "width", "height", "rect", "style", "parent", "children"
+            "key", "hovered", "visible", "display", "width", "height", "rect", "style", "parent", "children"
         )
 
         fun of(widget: IWidget): WidgetHandle {

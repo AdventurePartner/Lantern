@@ -14,6 +14,7 @@ import org.lantern.uix.enums.MountPoint
 import org.lantern.uix.event.EventDispatcher
 import org.lantern.uix.event.MouseEvent
 import org.lantern.uix.input.FocusManager
+import org.lantern.uix.input.GuiKeys
 import org.lantern.uix.interaction.InventorySlotInteraction
 import org.lantern.uix.layout.LayoutCache
 import org.lantern.uix.renderer.BackgroundPainter
@@ -119,19 +120,29 @@ class GuiCanvas(
         if (FocusManager.handleKey(event.key())) {
             return true
         }
+        if (GuiKeys.press(screenId, rootWidget, event.key(), event.modifiers())) {
+            return true
+        }
         if (InventorySlotInteraction.keyPressed({ it.matches(event) }, event.hasControlDown())) {
             return true
         }
         return super.keyPressed(event)
     }
 
+    override fun keyReleased(event: KeyEvent): Boolean {
+        GuiKeys.release(event.key())
+        return super.keyReleased(event)
+    }
+
     /** setScreen 换上本界面时调用一次（窗口缩放只会重新 init），界面脚本的 open 挂在这里 */
     override fun added() {
         super.added()
+        GuiKeys.reset()
         ScriptRuntime.onGuiOpened(screenId, rootWidget)
     }
 
     override fun removed() {
+        GuiKeys.reset()
         EventDispatcher.cancelCapture()
         FocusManager.blur()
         InventorySlotInteraction.close()

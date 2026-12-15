@@ -6,6 +6,7 @@ import net.minecraft.client.gui.screens.Screen
 import org.lantern.Lantern
 import org.lantern.internal.storage.ScreenType
 import org.lantern.internal.storage.UiScreenStorage
+import org.lantern.internal.util.KeySpec
 import org.lantern.uix.canvas.impl.GuiCanvas
 import org.lantern.uix.layout.LayoutCache
 import org.lantern.uix.layout.LayoutOverrides
@@ -141,6 +142,15 @@ object ScriptRuntime {
     fun onGuiClosed(screenId: String, root: IWidget) {
         val script = scripts[screenId]?.takeIf { it.root === root } ?: return
         close(script)
+    }
+
+    /** gui 里按下一个键（没有输入框聚焦时）：交给 `ui.on('keydown')`，返回脚本是否 consume 了它 */
+    fun onGuiKey(screenId: String, root: IWidget, keyCode: Int, modifiers: Int): Boolean {
+        val script = scripts[screenId]?.takeIf { it.root === root && it.active } ?: return false
+        if (script.handlers["keydown"].isNullOrEmpty()) return false
+        val event = KeyEventObject(KeySpec.nameOf(keyCode) ?: "", keyCode, modifiers)
+        fire(script, "keydown", event)
+        return event.consumed
     }
 
     /**
