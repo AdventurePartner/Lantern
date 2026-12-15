@@ -8,7 +8,9 @@ enum class StyleProperty(val key: String) {
     COLOR("color"),
     BACKGROUND("background"),
     FONT_SIZE("font-size"),
+    // 圆角（GUI 像素或按短边的百分比）与描边，所有组件通用
     BORDER_RADIUS("border-radius"),
+    BORDER_WIDTH("border-width"),
     BORDER_COLOR("border-color"),
     PLACEHOLDER_COLOR("placeholder-color"),
     OPACITY("opacity"),

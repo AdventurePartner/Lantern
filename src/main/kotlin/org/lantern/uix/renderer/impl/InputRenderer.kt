@@ -17,6 +17,10 @@ object InputRenderer : IWidgetRenderer<InputWidgetImpl> {
     private const val PADDING = 4
     private val DEFAULT_BACKGROUND = Background.Color(0xFF1A1A1A.toInt())
 
+    // 默认 1px 边框，聚焦时变蓝；写了 border-color 时两种状态都用它
+    private val BORDER_FOCUSED = BackgroundPainter.Border(1f, 0xFF5588FF.toInt())
+    private val BORDER_IDLE = BackgroundPainter.Border(1f, 0xFF555555.toInt())
+
     override fun render(
         widget: InputWidgetImpl,
         style: StyleRule,
@@ -32,16 +36,8 @@ object InputRenderer : IWidgetRenderer<InputWidgetImpl> {
         val w = rect?.width ?: style.getInt(StyleProperty.WIDTH, 120)
         val h = rect?.height ?: style.getInt(StyleProperty.HEIGHT, 20)
 
-        BackgroundPainter.paint(graphics, style, x, y, w, h, DEFAULT_BACKGROUND)
-
-        // Border — brighter blue when focused
-        val borderDefault = if (widget.focused) "#5588ff" else "#555555"
-        val borderHex = style.getString(StyleProperty.BORDER_COLOR, borderDefault)
-        val borderColor = ColorUtil.parseColor(borderHex, if (widget.focused) 0xFF5588ff.toInt() else 0xFF555555.toInt())
-        graphics.fill(x,         y,         x + w,     y + 1,     borderColor)
-        graphics.fill(x,         y + h - 1, x + w,     y + h,     borderColor)
-        graphics.fill(x,         y,         x + 1,     y + h,     borderColor)
-        graphics.fill(x + w - 1, y,         x + w,     y + h,     borderColor)
+        val border = if (widget.focused) BORDER_FOCUSED else BORDER_IDLE
+        BackgroundPainter.paint(graphics, style, x, y, w, h, DEFAULT_BACKGROUND, border)
 
         val font = Minecraft.getInstance().font
         val textY = y + (h - font.lineHeight) / 2

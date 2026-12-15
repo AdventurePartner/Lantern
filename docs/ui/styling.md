@@ -1,6 +1,6 @@
 # 样式写法
 
-所有组件的位置、大小、颜色都写在 `style` 里。本页集中说明通用样式：常用设置、背景、贴屏幕边缘、自动排列、裁切、复用和变量文字。
+所有组件的位置、大小、颜色都写在 `style` 里。本页集中说明通用样式：常用设置、背景、圆角与描边、贴屏幕边缘、自动排列、裁切、复用和变量文字。
 
 ## 常用设置
 
@@ -11,7 +11,8 @@
 | `min-width`、`max-width`、`min-height`、`max-height` | 宽高的下限和上限，也可以写百分比 |
 | `color` | 文字颜色 |
 | `background` | 背景，所有组件通用，写法见下 |
-| `border-color` | 输入框边框颜色 |
+| `border-radius` | 圆角，所有组件通用，见[圆角与描边](#圆角与描边) |
+| `border-width`、`border-color` | 描边宽度和颜色，所有组件通用，见[圆角与描边](#圆角与描边) |
 | `placeholder-color` | 输入框提示文字颜色 |
 | `visible` | 是否显示，`true` 或 `false`；隐藏后仍占着位置 |
 | `display` | 写 `none` 时隐藏且不占位置，自动排列里后面的内容会补上来（选项卡、折叠面板常用）；写 `flex` 开启[自动排列](#自动排列) |
@@ -41,10 +42,37 @@ vanilla、icon-bar、progress-bar）都用同一个 `background`，写法与效�
 |---|---|
 | panel、div、text、image、hotbar-selection、vanilla、icon-bar、progress-bar | 无 |
 | button | `#333333` |
-| input | `#1a1a1a`（边框另由 `border-color` 控制） |
+| input | `#1a1a1a`（另有 1 像素边框，见[圆角与描边](#圆角与描边)） |
 | slot | 原版风格灰框 |
 
 image、hotbar-selection 的背景画在它们的 `texture` 之下。
+
+## 圆角与描边
+
+和 CSS 一样，所有组件都能写圆角和描边，不需要贴图：
+
+```yml
+- type: div
+  style:
+    width: 300
+    height: 90
+    background: "#CC202428"
+    border-radius: 8
+    border-width: 0.5
+    border-color: "#60FFFFFF"
+```
+
+| 设置名 | 说明 |
+|---|---|
+| `border-radius` | 圆角半径（像素，可以带小数），或按短边算的百分比（如 `50%`）。超过短边一半时按一半画，所以写一个很大的数（如 `999`）就是两头半圆的胶囊形，宽高相等时就是圆 |
+| `border-width` | 描边宽度（像素，可以带小数）。按屏幕实际像素画，界面缩放 2 以上时写 `0.5` 能得到比 1 更细的线；最细是屏幕上的 1 个像素 |
+| `border-color` | 描边颜色，支持透明度 |
+
+- 只写 `border-color` 不写 `border-width` 时描边宽 1；写 `border-width: 0` 去掉描边。
+- input 自带 1 像素边框：没写 `border-color` 时平时灰色、获得焦点时变蓝；写了 `border-color` 后两种状态都用它。
+- 圆角对纯色背景和描边生效，按屏幕实际像素画并做了边缘平滑。贴图背景（`url(...)`）和 slot 的默认灰框仍是直角。
+- 描边画在组件区域以内，不额外占位置；描边和背景不重叠，都是半透明时也不会叠出更深的边。
+- 圆角只影响画出来的样子：点击范围和 `overflow: hidden` 的裁切范围仍是整个矩形。
 
 ## 贴到屏幕边缘
 
