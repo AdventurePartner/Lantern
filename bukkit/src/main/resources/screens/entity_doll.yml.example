@@ -1,0 +1,81 @@
+# 纸娃娃示例：改名为 entity_doll.yml 后 /lantern reload，再 /lantern open entity_doll 打开。
+#
+# 左边是玩家自己，按住鼠标左键拖动可以转着看；右边是准星指着的实体，固定斜 30° 摆放。
+# 没有准星目标时脚本把右边换成提示文字（读纸娃娃的 present）。卡片样式在 styles/example.yml。
+#
+# entity 还可以写玩家 UUID、玩家名，或 PAPI 变量（在界面的 placeholders 里声明，例如 "%player_name%"）。
+id: entity_doll
+screen-type: gui
+script: |
+  var target = ui.find('target');
+  var hint = ui.find('no-target');
+  ui.on('tick', () => {
+    var present = target.present;
+    target.display = present ? null : 'none';
+    hint.display = present ? 'none' : 'flex';
+  });
+
+root:
+  type: div
+  style:
+    display: flex
+    justify-content: center
+    align-items: center
+  children:
+    - type: div
+      style-ref: card
+      style:
+        display: flex
+        flex-direction: row
+        gap: 8
+      children:
+        - type: div
+          style:
+            display: flex
+            align-items: center
+            gap: 4
+          children:
+            - type: text
+              text: "§l自己（拖动旋转）"
+            - type: entity
+              entity: self
+              rotate: drag
+              yaw: -20
+              style:
+                width: 90
+                height: 120
+                background: "#30000000"
+                border-radius: 6
+
+        - type: div
+          style:
+            display: flex
+            align-items: center
+            gap: 4
+          children:
+            - type: text
+              text: "§l准星目标"
+            - type: entity
+              id: target
+              entity: target
+              rotate: fixed
+              yaw: 30
+              pitch: 10
+              style:
+                width: 90
+                height: 120
+                background: "#30000000"
+                border-radius: 6
+            - type: div
+              id: no-target
+              style:
+                width: 90
+                height: 120
+                display: flex
+                justify-content: center
+                align-items: center
+                background: "#30000000"
+                border-radius: 6
+              children:
+                - type: text
+                  text: "§7没有对着生物"

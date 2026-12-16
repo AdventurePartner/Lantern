@@ -53,7 +53,8 @@ object UiConfigurations {
                 "screens/flex_resize.yml.example",
                 "screens/script_demo.yml.example",
                 "screens/tabs_demo.yml.example",
-                "screens/scroll_demo.yml.example"
+                "screens/scroll_demo.yml.example",
+                "screens/entity_doll.yml.example"
             )
         )
     }

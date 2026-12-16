@@ -566,6 +566,30 @@ class UiConfigurationsTest {
         assertTrue(warnings[2].contains("yaw 'left'"))
     }
 
+    @Test
+    fun `bundled entity doll demo parses without warnings`() = withScriptRoot {
+        val resources = File("src/main/resources")
+        val previous = UiConfigurations.globalStyles
+        UiConfigurations.globalStyles = UiConfigurations.loadStyles(File(resources, "styles")) {}
+        try {
+            val warnings = mutableListOf<String>()
+            val config = YamlConfiguration.loadConfiguration(File(resources, "screens/entity_doll.yml.example"))
+            val screen = UiConfigurations.parseScreen(config) { warnings.add(it) }
+
+            assertEquals(emptyList<String>(), warnings)
+            assertEquals(1, screen.getAsJsonArray("scripts").size())
+            val columns = screen.getAsJsonObject("root").getAsJsonArray("children")[0].asJsonObject.getAsJsonArray("children")
+            val self = columns[0].asJsonObject.getAsJsonArray("children")[1].asJsonObject
+            assertEquals("entity", self.get("type").asString)
+            assertEquals("drag", self.get("rotate").asString)
+            val target = columns[1].asJsonObject.getAsJsonArray("children")[1].asJsonObject
+            assertEquals("target", target.get("entity").asString)
+            assertEquals(10.0, target.get("pitch").asDouble)
+        } finally {
+            UiConfigurations.globalStyles = previous
+        }
+    }
+
     private fun parseYaml(text: String, warnings: MutableList<String>): JsonObject {
         val config = YamlConfiguration.loadConfiguration(StringReader(text))
         return UiConfigurations.parseScreen(config) { warnings.add(it) }
