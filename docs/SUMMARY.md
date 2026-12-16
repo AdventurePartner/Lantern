@@ -13,6 +13,7 @@
 * [界面文件与三种界面](ui/screens.md)
 * [覆盖原版 HUD](ui/vanilla-hud.md)
 * [基础组件](ui/components.md)
+* [选项卡](ui/tabs.md)
 * [背包格子与快捷栏](ui/slots.md)
 * [状态控件](ui/status-widgets.md)
 * [样式写法](ui/styling.md)

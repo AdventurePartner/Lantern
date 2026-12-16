@@ -368,6 +368,7 @@ root:
 
 | 类型 | 说明 | 文档 |
 |---|---|---|
+| `tabs`、`tab` | 选项卡：一排标签头，只显示选中的面板，可禁用、可键盘切换 | [选项卡](tabs.md) |
 | `slot` | 映射玩家背包格子；gui 里可交互、overlay 里移动原版槽位、HUD 里镜像显示 | [背包格子与快捷栏](slots.md) |
 | `hotbar-selection` | 自动跟随选中快捷栏格的选中框 | [背包格子与快捷栏](slots.md#快捷栏选中框-hotbar-selection) |
 | `vanilla` | 把原版 HUD 元素摆到节点位置 | [覆盖原版 HUD](vanilla-hud.md#摆放原版元素-type-vanilla) |

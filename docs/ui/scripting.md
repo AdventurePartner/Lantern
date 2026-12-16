@@ -1,6 +1,6 @@
 # 界面脚本
 
-界面文件可以带一段 JavaScript 脚本，用来做 YAML 写不出来的交互：切换选项卡、按条件改文字和颜色、动态生成列表、和服务端插件来回传数据。
+界面文件可以带一段 JavaScript 脚本，用来做 YAML 写不出来的交互：按条件改文字和颜色、动态生成列表、和服务端插件来回传数据。选项卡本身不用脚本，直接用 [`tabs`](tabs.md)。
 
 脚本随界面一起下发，在玩家客户端上运行。进服、`/lantern reload` 时整个界面重建，脚本也重新执行一遍，之前的状态（变量、定时器、动态添加的组件）都会清空。
 
@@ -85,6 +85,8 @@ ui.find('plus').on('click', () => {
 | `style` | 样式，见下 |
 | `parent`、`children` | 父组件和子组件列表（只读） |
 | `hovered`、`focused` | 鼠标是否停在上面、输入框是否正在输入（只读） |
+| `selected` | tabs：选中的 tab 的 `id`，可写；tab：是否选中（只读）。见[选项卡](tabs.md#脚本) |
+| `disabled`、`header` | tab 是否禁用（可写）、tab 的标签头 |
 
 样式按名字读写，`font-size` 和 `fontSize` 两种写法都行：
 
@@ -116,6 +118,7 @@ ui.find('buy').on('click', (e) => {
 | `enter`、`leave` | 鼠标移入、移出 | 鼠标事件 |
 | `input` | 输入框每次输入或删除字符 | 新的内容 |
 | `submit` | 输入框按回车（先于 `on-change`） | 内容 |
+| `change` | tabs 被玩家切换（点标签头、方向键；脚本写 `selected` 不触发） | 新选中的 tab 的 `id` |
 
 鼠标事件有 `x`、`y`（相对组件左上角）、`button`（0 左键，1 右键）、`dx`、`dy`、`target`（组件）和 `consume()`。
 
@@ -195,6 +198,8 @@ list.append(row);
 | `输入框.focus()`、`blur()` | 让输入框开始、结束输入 |
 
 动态添加的 `vanilla` 节点不会摆放原版 HUD 元素，这类节点请写在 YAML 里。
+
+tabs 里只能 `append` / `insert` tab（位置按 tab 数），标签头会跟着一起建好；`tab.remove()` 连同标签头一起删。见[选项卡](tabs.md#脚本)。
 
 ## 点击槽位
 

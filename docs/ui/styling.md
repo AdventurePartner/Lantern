@@ -17,7 +17,7 @@
 | `font-size`、`font-family` | 文字大小和字体（text、button、input），见[文字大小与字体](#文字大小与字体) |
 | `placeholder-color` | 输入框提示文字颜色 |
 | `visible` | 是否显示，`true` 或 `false`；隐藏后仍占着位置 |
-| `display` | 写 `none` 时隐藏且不占位置，自动排列里后面的内容会补上来（选项卡、折叠面板常用）；写 `flex` 开启[自动排列](#自动排列) |
+| `display` | 写 `none` 时隐藏且不占位置，自动排列里后面的内容会补上来（折叠面板常用；选项卡直接用 [`tabs`](tabs.md)）；写 `flex` 开启[自动排列](#自动排列) |
 | `overflow` | 写 `hidden` 时裁掉超出自己区域的部分，见[裁掉超出部分](#裁掉超出部分) |
 | `white-space` | 写 `nowrap` 时文字不自动折行（换行符照常生效），见[多行文字](components.md#多行文字) |
 | `resize` | 让玩家拖右下角调整大小，见[拖拽调整大小](components.md#拖拽调整大小-resize) |
@@ -329,6 +329,24 @@ root:
 
 - 样式名不能含空格（空格用来分隔多个名字）。
 - 引用了本界面 `styles` 和 `styles/` 目录里都没有的名字时，加载界面时控制台会提示，这个名字不生效。
+
+### 样式块
+
+[选项卡](tabs.md#外观)的各部分写在样式里的嵌套块中：`list`、`header`、`indicator`、`panel`，
+`header` 里再分 `hover`、`selected`、`disabled` 三种状态。一个样式名就能装下整套选项卡外观：
+
+```yml
+# plugins/Lantern/styles/tabs.yml
+gold-tabs:
+  list: { background: "#80000000" }
+  header:
+    color: "#909090"
+    selected: { color: "#ffd75e" }
+  indicator: { background: "#40ffd75e" }
+```
+
+叠加时样式块也是逐项合并：上面的 `gold-tabs` 之后再叠一个只写了 `header: { color: "#ffffff" }` 的样式，
+`selected` 里的金色仍然保留。只有这几个名字能写成块，其他设置写成 `{ ... }` 会在加载时提示并忽略。
 
 ## 变量文字
 
