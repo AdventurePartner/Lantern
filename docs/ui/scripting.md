@@ -109,20 +109,63 @@ ui.find('buy').on('click', (e) => {
 });
 ```
 
+事件分两种：所有组件都有的**基础事件**，和只有某种组件才有的**扩展事件**。对组件挂它没有的事件会报错，报错里列出这个组件能用的事件。
+
+**基础事件**（所有组件）：
+
 | 事件 | 什么时候 | 回调参数 |
 |---|---|---|
-| `click` | 鼠标按下 | 鼠标事件 |
+| `click` | 鼠标按下（左、中、右键都算，按下就触发，不等松开） | 鼠标事件 |
+| `dblclick` | 250 毫秒内在同一个组件上按两次同一个键，跟在第二次 `click` 后面 | 鼠标事件 |
 | `pointerdown` | 鼠标按下（先于 `click`） | 鼠标事件 |
 | `pointerdrag` | 按住拖动，每帧一次 | 鼠标事件，带 `dx`、`dy` |
 | `pointerup` | 松开 | 鼠标事件 |
 | `enter`、`leave` | 鼠标移入、移出 | 鼠标事件 |
-| `input` | 输入框每次输入或删除字符 | 新的内容 |
-| `submit` | 输入框按回车（先于 `on-change`） | 内容 |
-| `change` | tabs 被玩家切换（点标签头、方向键；脚本写 `selected` 不触发） | 新选中的 tab 的 `id` |
+| `move` | 鼠标停在组件上移动，每帧最多一次 | 鼠标事件 |
+| `wheel` | 鼠标停在组件上滚动滚轮 | 鼠标事件，带 `scrollX`、`scrollY` |
 
-鼠标事件有 `x`、`y`（相对组件左上角）、`button`（0 左键，1 右键）、`dx`、`dy`、`target`（组件）和 `consume()`。
+**扩展事件**：
+
+| 组件 | 事件 | 什么时候 | 回调参数 |
+|---|---|---|---|
+| input | `input` | 每次输入或删除字符 | 新的内容 |
+| input | `submit` | 按回车（失去焦点之后、执行 `on-change` 之前） | 内容 |
+| input | `focus`、`blur` | 获得、失去焦点（点击、`focus()` / `blur()`、ESC、回车、界面关闭） | 无 |
+| input | `keydown` | 正在输入时按键，按住会重复触发 | 键盘事件，见[界面事件](#界面事件) |
+| tabs | `change` | 被玩家切换（点标签头、方向键；脚本写 `selected` 不触发） | 新选中的 tab 的 `id` |
+
+鼠标事件有：
+
+| 字段 | 说明 |
+|---|---|
+| `x`、`y` | 相对**挂着回调的组件**左上角的位置 |
+| `button` | 0 左键，1 右键，2 中键 |
+| `dx`、`dy` | `pointerdrag` 距上一次的移动距离 |
+| `scrollX`、`scrollY` | `wheel` 的滚动量，向上（向左）为正，滚一格是 1 |
+| `target` | 鼠标真正点中的组件（最里层的那个） |
+| `currentTarget` | 挂着回调的组件，同回调里的 `this` |
+| `consume()` | 拦下这次事件，见下 |
+
+`click`、`dblclick`、`wheel` 会从鼠标点中的最里层组件往外传：先交给它，没被 `consume()` 就交给下面重叠的组件，再交给父组件，直到有回调调用 `e.consume()`。所以可以只在列表容器上挂一个回调，用 `e.target` 区分点的是哪一行：
+
+```js
+ui.find('list').on('click', (e) => {
+  console.log('点了', e.target.id);
+});
+```
+
+`enter`、`leave`、`move` 不往外传，鼠标下的每个组件（连同它的父组件）各自收到。
+
+调用 `e.consume()` 后：
+
+- `click`：不再往外传，按钮不再执行 `action`，原版界面不再处理这次点击。
+- `wheel`：不再往外传，原版不再滚动（聊天记录、创造模式物品栏等）。
+- 输入框的 `keydown`：不做默认处理（打字以外的退格、方向键、ESC 失焦、回车提交都不执行），可以自己处理 ↑↓、Tab 之类的键。
+
+其它说明：
 
 - 想收到 `pointerdrag` / `pointerup`，要在 `pointerdown` 里调用 `e.consume()`，之后即使鼠标移出组件也会一直收到。
+- 没打开任何界面时的 hud 只收到 `click`（左键）、`enter`、`leave`、`move`；聊天栏里的 `show-in-chat` hud、gui 和 overlay 收得到全部事件。负 `index` 的背景层 overlay 收不到点击和滚轮。
 - `on` 可以对同一个事件挂多个回调；`off('click', 回调)` 取消一个，`off('click')` 全部取消。
 - 回调里的 `this` 是这个组件。
 
@@ -153,11 +196,12 @@ ui.on('open', () => { ... });
 | `tick` | 打开期间每 tick（1 秒 20 次） | 打开期间每 tick | 一直每 tick |
 | `placeholders` | 界面的变量刷新后 | 同左 | 同左 |
 | `keydown` | 按下键盘（没有输入框在输入时） | 不触发 | 不触发 |
+| `keyup` | 松开键盘（只发给按下时触发过 `keydown` 的键） | 不触发 | 不触发 |
 
 `ui.isOpen` 表示界面现在是否打开。
 
-`keydown` 的回调参数有 `key`（键名，写法同按钮的 `key`：`'1'`、`'a'`、`'f5'`、`'enter'`、`'esc'`……，认不出的键是空串）、
-`code`（GLFW 键码）、`shift`、`ctrl`、`alt` 和 `consume()`。按住不放只触发一次。
+`keydown` / `keyup` 的回调参数（键盘事件）有 `key`（键名，写法同按钮的 `key`：`'1'`、`'a'`、`'f5'`、`'enter'`、`'esc'`、`'up'`……，认不出的键是空串）、
+`code`（GLFW 键码）、`shift`、`ctrl`、`alt` 和 `consume()`。界面的 `keydown` 按住不放只触发一次。
 调用 `e.consume()` 后，这次按键不再触发按钮快捷键，也不交给原版处理（例如 ESC 不会关闭界面）：
 
 ```js
