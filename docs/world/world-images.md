@@ -237,7 +237,7 @@ images:
 贴图资产的到达方式与外观、方块模型一致：放进客户端加密资源包或
 `resourcepacks/LanternPackLocal/` 本地包的 `assets/lantern/` 下；
 `http(s)://` 直链由客户端异步下载（下载完成前短暂显示缺失贴图，之后自动换上）。
-逐帧播放的动图 GIF 只在直链下载这条路生效，资源包里的 GIF 是静态的。
+资源包里文件名以 `.gif` 结尾的贴图和 http(s) 直链的 GIF 都会逐帧播放。
 
 ## 自定义动画（animations）
 

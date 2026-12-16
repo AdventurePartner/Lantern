@@ -36,7 +36,7 @@ vanilla、icon-bar、progress-bar）都用同一个 `background`，写法与效�
 | 不写 | 组件自己的默认背景（见下表） |
 | `none`、`transparent` 或 `false` | 不画背景 |
 | `"#RRGGBB"`、`"#AARRGGBB"` | 纯色铺满组件区域 |
-| `"url(lantern:textures/ui/bg.png)"` | 贴图拉伸铺满组件区域，也支持 http(s) 地址 |
+| `"url(lantern:textures/ui/bg.png)"` | 贴图拉伸铺满组件区域，也支持 http(s) 地址；可以用 png 或 gif，gif 会播放动画（见[动图 gif](#动图-gif)） |
 
 写错的值会回退到默认背景，并在客户端日志里提示一次。
 
@@ -48,6 +48,18 @@ vanilla、icon-bar、progress-bar）都用同一个 `background`，写法与效�
 | slot | 原版风格灰框 |
 
 image、hotbar-selection 的背景画在它们的 `texture` 之下。
+
+### 动图 gif
+
+所有能填贴图的地方都能用 gif：`background: url(...)`、image 和 hotbar-selection 的 `texture`、
+icon-bar 与 progress-bar 的贴图、gui 的 `backdrop`。本地资源包里的 gif 和 http(s) 地址的 gif 都会逐帧播放。
+
+- 资源包里的文件靠扩展名识别，文件名必须以 `.gif` 结尾；http(s) 地址按文件内容识别，扩展名不限。
+- 第一次显示时要先在后台解码，解码完成前这块什么都不画（按钮也不画默认底色）。资源刷新或按 F3+T 后会重新解码，动画从头播放。
+- 最多每秒 20 帧：播放速度按 gif 里写的时长走，但帧间隔小于 50 毫秒的 gif 会跳帧。
+- 同一个 gif 文件用在多处时共用一个播放进度，画面同步；重新打开界面不会从第一帧开始。
+- 每一帧都按整张画布解码后放在内存里，大约占 宽 × 高 × 帧数 × 4 字节（512×512、100 帧约 100 MB），界面用的 gif 尽量做小。
+- 和 png 一样，圆角不裁切贴图背景。
 
 ## 圆角与描边
 

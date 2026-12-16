@@ -135,7 +135,7 @@ root:
 ```yml
 id: register
 screen-type: gui
-backdrop: none            # 或 "#40000000"、"url(lantern:textures/ui/bg.png)"
+backdrop: none            # 或 "#40000000"、"url(lantern:textures/ui/bg.png)"（贴图也可以用 gif）
 ```
 
 #### 不让 ESC 关闭

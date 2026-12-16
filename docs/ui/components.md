@@ -242,6 +242,8 @@
 texture: "https://example.com/icon.png"
 ```
 
+本地和网址图片都可以用 gif，会播放动画，注意事项见[动图 gif](styling.md#动图-gif)。
+
 图片只负责显示，不执行 `action`。要让图片能点，用上面的[贴图按钮](#贴图按钮)，或者在[界面脚本](scripting.md#组件事件)里给它写 `id` 再 `on('click', ...)`。
 
 ## 输入框 `input`
