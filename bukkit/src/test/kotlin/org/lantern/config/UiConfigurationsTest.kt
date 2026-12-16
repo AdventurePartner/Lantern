@@ -308,6 +308,171 @@ class UiConfigurationsTest {
         }
     }
 
+    @Test
+    fun `tabs keys and header nodes are sent on both parse paths`() {
+        val warnings = mutableListOf<String>()
+
+        val root = parseYaml(
+            """
+            id: menu
+            screen-type: gui
+            root:
+              type: tabs
+              id: main
+              selected: shop
+              children:
+                - type: tab
+                  id: bag
+                  header:
+                    - { type: image, texture: "lantern:textures/ui/bag.png" }
+                    - { type: text, text: "背包" }
+                  children:
+                    - { type: text, text: "内容" }
+                - type: tab
+                  id: shop
+                  title: [ "商", "店" ]
+                  disabled: true
+            """.trimIndent(),
+            warnings
+        ).getAsJsonObject("root")
+
+        assertEquals("shop", root.get("selected").asString)
+        val tabs = root.getAsJsonArray("children")
+        val bag = tabs[0].asJsonObject
+        assertEquals(listOf("image", "text"), bag.getAsJsonArray("header").map { it.asJsonObject.get("type").asString })
+        assertEquals("背包", bag.getAsJsonArray("header")[1].asJsonObject.get("text").asString)
+        assertEquals(1, bag.getAsJsonArray("children").size())
+        val shop = tabs[1].asJsonObject
+        assertEquals("商\n店", shop.get("title").asString)
+        assertEquals(true, shop.get("disabled").asBoolean)
+        assertTrue(warnings.isEmpty(), warnings.toString())
+
+        // 根节点（section 写法）上的 tab 键，header 写成单个节点
+        val sectionWarnings = mutableListOf<String>()
+        val tab = parseYaml(
+            """
+            id: lone
+            root:
+              type: tab
+              title: "孤立"
+              disabled: true
+              header:
+                type: text
+                text: "头"
+            """.trimIndent(),
+            sectionWarnings
+        ).getAsJsonObject("root")
+        assertEquals("孤立", tab.get("title").asString)
+        assertEquals(true, tab.get("disabled").asBoolean)
+        assertEquals("头", tab.getAsJsonArray("header")[0].asJsonObject.get("text").asString)
+        assertEquals(1, sectionWarnings.size)
+        assertTrue(sectionWarnings[0].contains("不在 tabs 里"))
+    }
+
+    @Test
+    fun `style blocks stay nested on both parse paths and other objects are dropped`() {
+        val warnings = mutableListOf<String>()
+
+        val screen = parseYaml(
+            """
+            id: blocks
+            screen-type: gui
+            styles:
+              tabs-primary:
+                gap: 4
+                list: { background: "#66000000", padding: 2 }
+                header:
+                  color: "#A0A0A0"
+                  selected: { color: "#FFFFFF" }
+            root:
+              type: tabs
+              style:
+                indicator: { height: 2, anchor: bottom-left }
+                bogus: { width: 1 }
+              children:
+                - type: tab
+                  id: a
+                  style:
+                    padding: 4
+                    header: { hover: { color: "#E0E0E0" } }
+            """.trimIndent(),
+            warnings
+        )
+
+        val primary = screen.getAsJsonObject("styles").getAsJsonObject("tabs-primary")
+        assertEquals(4, primary.get("gap").asInt)
+        assertEquals("#66000000", primary.getAsJsonObject("list").get("background").asString)
+        assertEquals("#FFFFFF", primary.getAsJsonObject("header").getAsJsonObject("selected").get("color").asString)
+
+        val root = screen.getAsJsonObject("root")
+        assertEquals("bottom-left", root.getAsJsonObject("style").getAsJsonObject("indicator").get("anchor").asString)
+        assertNull(root.getAsJsonObject("style").get("bogus"))
+        val tabStyle = root.getAsJsonArray("children")[0].asJsonObject.getAsJsonObject("style")
+        assertEquals(4, tabStyle.get("padding").asInt)
+        assertEquals("#E0E0E0", tabStyle.getAsJsonObject("header").getAsJsonObject("hover").get("color").asString)
+
+        assertEquals(1, warnings.size)
+        assertTrue(warnings[0].contains("'bogus'") && warnings[0].contains("不是样式块"))
+    }
+
+    @Test
+    fun `tabs structure mistakes are warned`() {
+        val warnings = mutableListOf<String>()
+
+        parseYaml(
+            """
+            id: broken
+            screen-type: gui
+            root:
+              type: panel
+              selected: a
+              children:
+                - type: tabs
+                  id: menu
+                  selected: missing
+                  children:
+                    - { type: tab, id: a, title: "A" }
+                    - { type: tab, id: a, title: "A2" }
+                    - { type: text, text: "x" }
+                - type: tab
+                  id: stray
+                - type: text
+                  title: "x"
+            """.trimIndent(),
+            warnings
+        )
+
+        assertEquals(6, warnings.size, warnings.toString())
+        assertTrue(warnings[0].contains("panel 节点") && warnings[0].contains("selected"))
+        assertTrue(warnings[1].contains("text 节点") && warnings[1].contains("title"))
+        assertTrue(warnings.any { it.contains("tabs 节点（id: menu）") && it.contains("只能放 tab") })
+        assertTrue(warnings.any { it.contains("多个 id 为 'a'") })
+        assertTrue(warnings.any { it.contains("'missing'") && it.contains("对不上") })
+        assertTrue(warnings.any { it.contains("tab 节点（id: stray）") && it.contains("不在 tabs 里") })
+    }
+
+    @Test
+    fun `global style blocks merge key by key across files`() {
+        val dir = Files.createTempDirectory("lantern-styles").toFile()
+        try {
+            File(dir, "a.yml").writeText(
+                "tabs:\n  header:\n    color: \"#AAAAAA\"\n    padding-left: 8\n",
+                Charsets.UTF_8
+            )
+            File(dir, "b.yml").writeText("tabs:\n  header:\n    color: \"#FFFFFF\"\n", Charsets.UTF_8)
+            val warnings = mutableListOf<String>()
+
+            val header = UiConfigurations.loadStyles(dir) { warnings.add(it) }
+                .getAsJsonObject("tabs").getAsJsonObject("header")
+
+            assertEquals("#FFFFFF", header.get("color").asString)
+            assertEquals(8, header.get("padding-left").asInt)
+            assertEquals(1, warnings.size)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     private fun parseYaml(text: String, warnings: MutableList<String>): JsonObject {
         val config = YamlConfiguration.loadConfiguration(StringReader(text))
         return UiConfigurations.parseScreen(config) { warnings.add(it) }

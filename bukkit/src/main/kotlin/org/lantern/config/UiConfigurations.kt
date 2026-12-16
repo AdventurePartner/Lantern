@@ -51,7 +51,8 @@ object UiConfigurations {
             defaultResources = listOf(
                 "screens/example.yml",
                 "screens/flex_resize.yml.example",
-                "screens/script_demo.yml.example"
+                "screens/script_demo.yml.example",
+                "screens/tabs_demo.yml.example"
             )
         )
     }
@@ -85,13 +86,13 @@ object UiConfigurations {
                         warn("${file.name}: 样式名 '$name' 含空白，style-ref 引用不到，已跳过")
                         return@style
                     }
-                    val rule = parseStyleSection(section)
+                    val rule = parseStyleSection(section, "${file.name}: 样式 '$name'", warn)
                     val existing = styles.getAsJsonObject(name)
                     if (existing == null) {
                         styles.add(name, rule)
                     } else {
                         warn("样式 '$name' 在 ${origins[name]} 和 ${file.name} 里都有定义，按文件名顺序合并，${file.name} 覆盖同名设置")
-                        rule.entrySet().forEach { (key, value) -> existing.add(key, value) }
+                        mergeStyle(existing, rule)
                     }
                     origins[name] = file.name
                 }
@@ -104,6 +105,18 @@ object UiConfigurations {
 
     /** style-ref 按空白分隔多个名字，名字本身带空白就引用不到 */
     private fun isValidStyleName(name: String): Boolean = name.isNotEmpty() && name.none { it.isWhitespace() }
+
+    /** 把 [rule] 逐项盖到 [target] 上，样式块（嵌套对象）再往下逐项合并 */
+    private fun mergeStyle(target: JsonObject, rule: JsonObject) {
+        rule.entrySet().forEach { (key, value) ->
+            val existing = target.get(key)
+            if (value.isJsonObject && existing != null && existing.isJsonObject) {
+                mergeStyle(existing.asJsonObject, value.asJsonObject)
+            } else {
+                target.add(key, value)
+            }
+        }
+    }
 
     private fun loadDir(dirName: String, defaultResources: List<String>) {
         val dir = ensureDir(dirName, defaultResources)
@@ -162,13 +175,17 @@ object UiConfigurations {
                 warn("界面 '$screenId' 的样式名 '$name' 含空白，style-ref 引用不到，已跳过")
                 return@forEach
             }
-            stylesObj.add(name, parseStyleSection(ruleSection))
+            stylesObj.add(name, parseStyleSection(ruleSection, "界面 '$screenId' 的样式 '$name'", warn))
         }
         screen.add("styles", stylesObj)
         val styleNames = globalStyles.keySet() + stylesObj.keySet()
 
         // parse root component tree
-        config.getConfigurationSection("root")?.let { screen.add("root", parseNode(it, screenId, styleNames, warn)) }
+        config.getConfigurationSection("root")?.let { rootSection ->
+            val root = parseNode(rootSection, screenId, styleNames, warn)
+            checkTabs(root, null, screenId, warn)
+            screen.add("root", root)
+        }
         parseScripts(screenId, config.get("script"), warn)?.let { screen.add("scripts", it) }
         return screen
     }
@@ -250,8 +267,13 @@ object UiConfigurations {
         section.getString("key")?.let { node.addProperty("key", it) }
         // 节点级 index：兄弟节点间排序，不改变所属渲染层
         if (section.contains("index")) node.addProperty("index", section.getInt("index"))
+        // tabs 默认选中的 tab；tab 的标题、标签头节点与禁用
+        section.getString("selected")?.let { node.addProperty("selected", it) }
+        textValue(section.get("title"))?.let { node.addProperty("title", it) }
+        if (section.contains("disabled")) node.addProperty("disabled", section.getBoolean("disabled"))
+        headerNodes(section.get("header"), screenId, styleNames, warn)?.let { node.add("header", it) }
 
-        section.getConfigurationSection("style")?.let { node.add("style", parseStyleSection(it)) }
+        section.getConfigurationSection("style")?.let { node.add("style", parseStyleSection(it, "$label 的 style", warn)) }
         // icon-bar / progress-bar 的贴图表（empty/half/full、fill/background 等）
         section.getConfigurationSection("textures")?.let { textures ->
             node.add("textures", parseTexturesFromMap(textures.getValues(false)))
@@ -290,9 +312,13 @@ object UiConfigurations {
         (map["password"] as? Boolean)?.let { node.addProperty("password", it) }
         map["key"]?.toString()?.let { node.addProperty("key", it) }
         map["index"]?.toString()?.toIntOrNull()?.let { node.addProperty("index", it) }
+        map["selected"]?.toString()?.let { node.addProperty("selected", it) }
+        textValue(map["title"])?.let { node.addProperty("title", it) }
+        (map["disabled"] as? Boolean)?.let { node.addProperty("disabled", it) }
+        headerNodes(map["header"], screenId, styleNames, warn)?.let { node.add("header", it) }
 
         @Suppress("UNCHECKED_CAST")
-        (map["style"] as? Map<*, *>)?.let { node.add("style", parseStyleFromMap(it)) }
+        (map["style"] as? Map<*, *>)?.let { node.add("style", parseStyleFromMap(it, "$label 的 style", warn)) }
         (map["textures"] as? Map<*, *>)?.let { node.add("textures", parseTexturesFromMap(it)) }
 
         @Suppress("UNCHECKED_CAST")
@@ -322,6 +348,58 @@ object UiConfigurations {
         if (has("password") && type != "input") {
             warn("$label 写了 password，只有 input 会遮罩")
         }
+        if (has("selected") && type != "tabs") {
+            warn("$label 写了 selected，只有 tabs 认（默认选中的 tab id）")
+        }
+        listOf("title", "header", "disabled").filter { has(it) && type != "tab" }.forEach {
+            warn("$label 写了 $it，只有 tab 认")
+        }
+    }
+
+    /**
+     * tab 的 `header`：一个节点或节点列表（写法同 children），作为标签头。
+     * section 写法下单个节点是 ConfigurationSection，列表与 children 一样是 Map。
+     */
+    private fun headerNodes(raw: Any?, screenId: String, styleNames: Set<String>, warn: (String) -> Unit): JsonArray? {
+        val array = JsonArray()
+        when (raw) {
+            null -> return null
+            is org.bukkit.configuration.ConfigurationSection -> array.add(parseNode(raw, screenId, styleNames, warn))
+            is Map<*, *> -> array.add(parseNodeFromMap(raw, screenId, styleNames, warn))
+            is List<*> -> raw.filterIsInstance<Map<*, *>>().forEach { array.add(parseNodeFromMap(it, screenId, styleNames, warn)) }
+        }
+        return array.takeIf { it.size() > 0 }
+    }
+
+    /**
+     * tabs 的结构在整棵树解析完后检查（两种写法共用）：tabs 下只能放 tab、tab 只能放在 tabs 下、
+     * 同一个 tabs 里 tab id 不重复、`selected` 对得上某个 tab（没写 id 的 tab 按序号 0 起）。
+     */
+    private fun checkTabs(node: JsonObject, parentType: String?, screenId: String, warn: (String) -> Unit) {
+        val type = node.get("type")?.asString ?: "panel"
+        val label = nodeLabel(screenId, type, node.get("id")?.asString)
+        val children = node.getAsJsonArray("children")?.filterIsInstance<JsonObject>().orEmpty()
+        if (type == "tab" && parentType != "tabs") {
+            warn("$label 不在 tabs 里，不会显示")
+        }
+        if (type == "tab" && !node.has("header") && !node.has("title") && !node.has("id")) {
+            warn("$label 没写 header / title / id，标签头是空的")
+        }
+        if (type == "tabs") {
+            children.filter { (it.get("type")?.asString ?: "panel") != "tab" }.forEach {
+                warn("$label 里只能放 tab，${it.get("type")?.asString ?: "panel"} 节点会被忽略")
+            }
+            val keys = children.filter { it.get("type")?.asString == "tab" }
+                .mapIndexed { index, tab -> tab.get("id")?.asString ?: index.toString() }
+            keys.groupBy { it }.filterValues { it.size > 1 }.keys.forEach {
+                warn("$label 里有多个 id 为 '$it' 的 tab，只有第一个能被选中")
+            }
+            node.get("selected")?.asString?.let { selected ->
+                if (selected !in keys) warn("$label 的 selected '$selected' 对不上任何 tab，改为选中第一个没禁用的")
+            }
+        }
+        children.forEach { checkTabs(it, type, screenId, warn) }
+        node.getAsJsonArray("header")?.filterIsInstance<JsonObject>()?.forEach { checkTabs(it, null, screenId, warn) }
     }
 
     /** 告警里指代节点：`界面 'x' 的 button 节点（id: ok）` */
@@ -364,7 +442,18 @@ object UiConfigurations {
         return textures
     }
 
-    private fun parseStyleSection(section: org.bukkit.configuration.ConfigurationSection): JsonObject {
+    /**
+     * 样式块：tabs 的各部分（list / header / indicator / panel）与标签头的状态（hover / selected / disabled），
+     * 值的写法同普通样式，原样下发成嵌套对象。客户端同名列表见 StyleRule.BLOCK_NAMES
+     */
+    private val STYLE_BLOCKS = setOf("list", "header", "indicator", "panel", "hover", "selected", "disabled")
+
+    /** [where] 是告警里指代这份样式的说法 */
+    private fun parseStyleSection(
+        section: org.bukkit.configuration.ConfigurationSection,
+        where: String,
+        warn: (String) -> Unit
+    ): JsonObject {
         val style = JsonObject()
         section.getKeys(false).forEach { key ->
             when (val v = section.get(key)) {
@@ -372,13 +461,15 @@ object UiConfigurations {
                 is Double -> style.addProperty(key, v)
                 is Float -> style.addProperty(key, v)
                 is Boolean -> style.addProperty(key, v)
+                is org.bukkit.configuration.ConfigurationSection ->
+                    styleBlock(key, where, warn)?.let { style.add(key, parseStyleSection(v, "$where 的 $key 块", warn)) }
                 else -> style.addProperty(key, v?.toString() ?: "")
             }
         }
         return style
     }
 
-    private fun parseStyleFromMap(map: Map<*, *>): JsonObject {
+    private fun parseStyleFromMap(map: Map<*, *>, where: String, warn: (String) -> Unit): JsonObject {
         val style = JsonObject()
         map.forEach { (k, v) ->
             val key = k?.toString() ?: return@forEach
@@ -388,9 +479,17 @@ object UiConfigurations {
                 is Double -> style.addProperty(key, v)
                 is Float -> style.addProperty(key, v)
                 is Boolean -> style.addProperty(key, v)
+                is Map<*, *> -> styleBlock(key, where, warn)?.let { style.add(key, parseStyleFromMap(v, "$where 的 $key 块", warn)) }
                 else -> style.addProperty(key, v?.toString() ?: "")
             }
         }
         return style
+    }
+
+    /** 嵌套对象只认样式块名，其他的告警后丢掉（以前会被转成字符串，客户端同样认不出） */
+    private fun styleBlock(key: String, where: String, warn: (String) -> Unit): String? {
+        if (key in STYLE_BLOCKS) return key
+        warn("$where 里的 '$key' 不是样式块（可用: ${STYLE_BLOCKS.joinToString()}），已忽略")
+        return null
     }
 }

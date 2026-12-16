@@ -1,0 +1,102 @@
+# 选项卡示例：改名为 tabs_demo.yml 后 /lantern reload，再 /lantern open tabs_demo 打开。
+#
+# 上面是横排的 tabs-primary（填充块），标签头是图标 + 文字，「商店」禁用；
+# 下面是竖排侧边栏（tabs-secondary + tabs-vertical）。样式都在 styles/example.yml。
+# 点标签头或按 ←/→（竖排用 ↑/↓）、Home / End 切换，选中块会滑过去。
+# 脚本演示 change 事件与 selected：切换时更新标题，「去任务页」按钮直接选中任务页。
+id: tabs_demo
+screen-type: gui
+script: |
+  var title = ui.find('title');
+  var main = ui.find('main');
+  function showTitle() {
+    title.text = '§l选项卡示例 §7- ' + main.selected;
+  }
+  main.on('change', () => showTitle());
+  ui.find('to-quest').on('click', () => {
+    main.selected = 'quest';
+    showTitle();
+  });
+  showTitle();
+
+root:
+  type: div
+  style:
+    display: flex
+    justify-content: center
+    align-items: center
+  children:
+    - type: div
+      style-ref: card
+      style:
+        width: 260
+        display: flex
+        gap: 8
+      children:
+        - type: text
+          id: title
+          text: "§l选项卡示例"
+
+        # 横排，图标标签头
+        - type: tabs
+          id: main
+          selected: bag
+          style-ref: tabs-primary
+          children:
+            - type: tab
+              id: bag
+              header:
+                - { type: image, texture: "minecraft:textures/item/book.png", style: { width: 10, height: 10 } }
+                - { type: text, text: "背包" }
+              children:
+                - type: text
+                  text: "背包里的东西会显示在这里。"
+                - type: button
+                  id: to-quest
+                  text: "去任务页"
+                  style:
+                    width: 60
+                    height: 14
+            - type: tab
+              id: quest
+              header:
+                - { type: image, texture: "minecraft:textures/item/writable_book.png", style: { width: 10, height: 10 } }
+                - { type: text, text: "任务" }
+              children:
+                - type: text
+                  text:
+                    - "· 收集 10 个木头"
+                    - "· 击败 3 只僵尸"
+            - type: tab
+              id: shop
+              disabled: true
+              header:
+                - { type: image, texture: "minecraft:textures/item/emerald.png", style: { width: 10, height: 10 } }
+                - { type: text, text: "商店" }
+              children:
+                - type: text
+                  text: "商店暂未开放。"
+
+        # 竖排侧边栏，标签头只写文字
+        - type: tabs
+          id: side
+          style-ref: [tabs-secondary, tabs-vertical]
+          children:
+            - type: tab
+              id: general
+              title: "常规"
+              children:
+                - type: text
+                  text: "常规设置"
+            - type: tab
+              id: video
+              title: "画面"
+              children:
+                - type: text
+                  text: "画面设置"
+            - type: tab
+              id: sound
+              title: "声音"
+              children:
+                - type: text
+                  text: "声音设置"

@@ -2,17 +2,8 @@
 // 脚本随界面下发到玩家客户端执行：进服和 /lantern reload 时都会重新执行一遍。
 // 写法见文档「界面脚本」。
 
-// —— 选项卡：display: none 的页面不占位置 ——
-var pages = { counter: ui.find('page-counter'), list: ui.find('page-list') };
-
-function showTab(name) {
-  for (var key in pages) {
-    pages[key].display = key === name ? 'flex' : 'none';
-  }
-}
-
-ui.find('tab-counter').on('click', () => showTab('counter'));
-ui.find('tab-list').on('click', () => showTab('list'));
+// —— 选项卡：type: tabs 自己切换页面，点标签头或按方向键时触发 change ——
+ui.find('pages').on('change', (key) => console.log('切到了 ' + key));
 
 // —— 计数 ——
 let count = 0;

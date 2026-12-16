@@ -33,3 +33,65 @@ card:
   border-width: 0.5
   border-color: "#60FFFFFF"
   padding: 8
+
+# —— 选项卡（type: tabs）的外观，style-ref 写在 tabs 节点上 ——
+# list / header / indicator / panel 是 tabs 各部分的样式块：标签栏、标签头、选中指示器、面板；
+# header 里的 hover / selected / disabled 是标签头在悬停、选中、禁用时叠上去的样式。
+# 不引用任何样式时 tabs 就是 tabs-primary 的样子。
+
+# 填充块：选中的标签头下面垫一块圆角底色，切换时滑过去
+tabs-primary:
+  gap: 4
+  list:
+    background: "#66000000"
+    padding: 2
+    gap: 2
+    border-radius: 6
+  header:
+    padding-top: 3
+    padding-bottom: 3
+    padding-left: 8
+    padding-right: 8
+    color: "#A0A0A0"
+    hover: { color: "#E0E0E0" }
+    selected: { color: "#FFFFFF" }
+    disabled: { color: "#555555" }
+  indicator:
+    background: "#33FFFFFF"
+    border-radius: 4
+    transition: 200ms
+
+# 下划线：标签栏透明，选中的标签头下面一条 2 像素的线
+tabs-secondary:
+  gap: 4
+  list:
+    background: none
+    padding: 0
+    gap: 4
+  header:
+    padding-top: 3
+    padding-bottom: 4
+    padding-left: 6
+    padding-right: 6
+    color: "#A0A0A0"
+    hover: { color: "#E0E0E0" }
+    selected: { color: "#FFFFFF" }
+    disabled: { color: "#555555" }
+  indicator:
+    height: 2
+    anchor: bottom-left
+    background: "#4a90d9"
+    border-radius: 0
+    transition: 200ms
+
+# 竖排侧边栏：标签栏在左边，指示器换成标签头左侧的竖线；叠在 tabs-secondary 后面用
+#   style-ref: [tabs-secondary, tabs-vertical]
+tabs-vertical:
+  flex-direction: row
+  gap: 8
+  header:
+    justify-content: start
+  indicator:
+    width: 2
+    height: "100%"
+    anchor: top-left
