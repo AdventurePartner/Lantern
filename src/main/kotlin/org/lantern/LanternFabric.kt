@@ -192,7 +192,7 @@ class LanternFabric : ClientModInitializer {
         }
     }
 
-    /** 毛玻璃模糊用的两个核心着色器（assets/lantern/shaders/core/），资源重载后回调给新实例 */
+    /** 毛玻璃模糊与液态玻璃用的核心着色器（assets/lantern/shaders/core/），资源重载后回调给新实例 */
     private fun registerBackdropShaders() {
         CoreShaderRegistrationCallback.EVENT.register { context ->
             context.register(IdentifierBridge.of(Lantern.MOD_ID, "lantern_backdrop_down"), DefaultVertexFormat.POSITION) {
@@ -200,6 +200,9 @@ class LanternFabric : ClientModInitializer {
             }
             context.register(IdentifierBridge.of(Lantern.MOD_ID, "lantern_backdrop_up"), DefaultVertexFormat.POSITION) {
                 BackdropRenderer.upShader = it
+            }
+            context.register(IdentifierBridge.of(Lantern.MOD_ID, "lantern_backdrop_liquid"), DefaultVertexFormat.POSITION) {
+                BackdropRenderer.liquidShader = it
             }
         }
     }

@@ -44,4 +44,15 @@ object BackdropVertices {
         }
         BufferUploader.drawWithShader(builder.end())
     }
+
+    /** 液态玻璃的盒子矩形（GUI 坐标），用当前设置的着色器（lantern_backdrop_liquid）画。 */
+    fun drawRect(matrix: Matrix4f, x0: Float, y0: Float, x1: Float, y1: Float) {
+        val builder = Tesselator.getInstance().builder
+        builder.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION)
+        builder.vertex(matrix, x0, y0, 0f).endVertex()
+        builder.vertex(matrix, x0, y1, 0f).endVertex()
+        builder.vertex(matrix, x1, y1, 0f).endVertex()
+        builder.vertex(matrix, x1, y0, 0f).endVertex()
+        BufferUploader.drawWithShader(builder.end())
+    }
 }

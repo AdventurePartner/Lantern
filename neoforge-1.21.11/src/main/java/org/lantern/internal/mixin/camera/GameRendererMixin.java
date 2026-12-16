@@ -51,4 +51,19 @@ public abstract class GameRendererMixin {
     private void lantern$captureBackdrop(CallbackInfo ci) {
         org.lantern.uix.backdrop.BackdropRenderer.capture();
     }
+
+    /**
+     * 液态玻璃（backdrop-filter: liquid-glass）：收集阶段只登记每块玻璃、提交贴回离屏槽的取样块，
+     * 这里在 guiRenderer.render 真正绘制界面之前把各槽画好
+     */
+    @Inject(
+        method = "render",
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/minecraft/client/gui/render/GuiRenderer;render(Lcom/mojang/blaze3d/buffers/GpuBufferSlice;)V"
+        )
+    )
+    private void lantern$renderLiquidGlass(CallbackInfo ci) {
+        org.lantern.uix.backdrop.BackdropRenderer.renderLiquid();
+    }
 }

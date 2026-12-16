@@ -93,7 +93,7 @@ class LanternNeoForge(modBus: IEventBus) {
         }
     }
 
-    /** 毛玻璃模糊用的两个核心着色器（assets/lantern/shaders/core/），资源重载后回调给新实例 */
+    /** 毛玻璃模糊与液态玻璃用的核心着色器（assets/lantern/shaders/core/），资源重载后回调给新实例 */
     private fun registerShaders(event: RegisterShadersEvent) {
         event.registerShader(
             ShaderInstance(event.resourceProvider, IdentifierBridge.of(Lantern.MOD_ID, "lantern_backdrop_down"), DefaultVertexFormat.POSITION)
@@ -101,6 +101,9 @@ class LanternNeoForge(modBus: IEventBus) {
         event.registerShader(
             ShaderInstance(event.resourceProvider, IdentifierBridge.of(Lantern.MOD_ID, "lantern_backdrop_up"), DefaultVertexFormat.POSITION)
         ) { BackdropRenderer.upShader = it }
+        event.registerShader(
+            ShaderInstance(event.resourceProvider, IdentifierBridge.of(Lantern.MOD_ID, "lantern_backdrop_liquid"), DefaultVertexFormat.POSITION)
+        ) { BackdropRenderer.liquidShader = it }
     }
 
     private fun registerGuiLayers(event: RegisterGuiLayersEvent) {

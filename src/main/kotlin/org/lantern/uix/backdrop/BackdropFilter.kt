@@ -11,7 +11,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * `backdrop-filter` 的写法与模糊档位，五端共用。
+ * `backdrop-filter` 的写法与模糊档位，五端共用。写法有两种：毛玻璃 `blur(N)`，
+ * 液态玻璃 `liquid-glass(模糊, 折射强度, 高光强度)`（参数可从后往前省略，见 [LiquidShape]）。
  * 模糊是 dual Kawase：主画面逐级降到 1/2、1/4……（下降链所有档位共用），再从第 n 级逐级升回 1/2 分辨率；
  * 档位 = 下降级数 n + 上升采样偏移，由物理像素半径换算。
  * 玻璃绘制时登记档位，下一帧画界面之前 [BackdropRenderer] 只计算最近几帧用到的档位。
@@ -21,6 +22,11 @@ object BackdropFilter {
     /** 模糊半径上限（GUI 像素） */
     const val MAX_RADIUS = 32f
     const val MAX_ITERATIONS = 6
+    /** 液态玻璃折射、高光倍数的上限 */
+    const val MAX_STRENGTH = 3f
+    /** 液态玻璃不写模糊时的模糊半径（GUI 像素） */
+    const val LIQUID_BLUR = 2f
+    private const val LIQUID = "liquid-glass"
     /** 一帧最多算几种档位；更多的就近取已算出的一种 */
     const val MAX_LEVELS = 4
     /** 这么多帧没再用到的档位不再计算 */
@@ -37,28 +43,57 @@ object BackdropFilter {
         val strength: Float get() = iterations + log2(offset)
     }
 
-    private class Parsed(val radius: Float)
+    /**
+     * 解析后的 `backdrop-filter`：[blur] 为模糊半径（GUI 像素）；
+     * 液态玻璃另带折射、高光倍数（1 为默认，0 关闭）。
+     */
+    data class Glass(val liquid: Boolean, val blur: Float, val refraction: Float = 1f, val highlight: Float = 1f)
 
-    private val cache = ConcurrentHashMap<String, Parsed>()
+    /** 缓存里代表「不画」（ConcurrentHashMap 存不了 null） */
+    private val NONE = Glass(false, 0f)
+
+    private val cache = ConcurrentHashMap<String, Glass>()
 
     val selfCheckRequested: Boolean = System.getProperty("lantern.backdrop.selfcheck") == "true"
 
-    /** style 的 `backdrop-filter`：模糊半径（GUI 像素）；没写、`none` 或写错时为 0。 */
-    fun radius(style: StyleRule): Float = when (val raw = style.get(StyleProperty.BACKDROP_FILTER)) {
-        null, false -> 0f
-        is Number -> raw.toFloat().coerceIn(0f, MAX_RADIUS)
-        else -> cache.getOrPut(raw.toString()) { Parsed(parse(raw.toString())) }.radius
+    /** style 的 `backdrop-filter`；没写、`none`、模糊为 0 的毛玻璃或写错时为 null。 */
+    fun spec(style: StyleRule): Glass? = when (val raw = style.get(StyleProperty.BACKDROP_FILTER)) {
+        null, false -> null
+        is Number -> raw.toFloat().coerceAtMost(MAX_RADIUS).takeIf { it > 0f }?.let { Glass(false, it) }
+        else -> cache.getOrPut(raw.toString()) { parse(raw.toString()) }.takeIf { it !== NONE }
     }
 
-    private fun parse(raw: String): Float {
+    private fun parse(raw: String): Glass {
         val text = raw.trim().lowercase()
-        if (text.isEmpty() || text == "none") return 0f
-        val inner = if (text.startsWith("blur(") && text.endsWith(")")) text.substring(5, text.length - 1) else text
-        val value = inner.trim().removeSuffix("px").trim().toFloatOrNull()
-        if (value != null && value >= 0f) return value.coerceAtMost(MAX_RADIUS)
-        Lantern.logger.warn("[Lantern] 无法识别的 backdrop-filter 值 '{}'，已忽略（可用: none, blur(像素)）", raw)
-        return 0f
+        if (text.isEmpty() || text == "none") return NONE
+        if (text == LIQUID || (text.startsWith("$LIQUID(") && text.endsWith(")"))) {
+            parseLiquid(text.removePrefix(LIQUID).removePrefix("(").removeSuffix(")"))?.let { return it }
+        } else {
+            val inner = if (text.startsWith("blur(") && text.endsWith(")")) text.substring(5, text.length - 1) else text
+            val value = number(inner)
+            if (value != null) return if (value > 0f) Glass(false, value.coerceAtMost(MAX_RADIUS)) else NONE
+        }
+        Lantern.logger.warn(
+            "[Lantern] 无法识别的 backdrop-filter 值 '{}'，已忽略（可用: none, blur(像素), liquid-glass(模糊, 折射强度, 高光强度)）",
+            raw
+        )
+        return NONE
     }
+
+    /** `liquid-glass(...)` 括号里的参数，逗号或空格分隔，最多 3 个、都不能为负 */
+    private fun parseLiquid(args: String): Glass? {
+        val values = args.split(',', ' ', '\t').filter { it.isNotBlank() }.map { number(it) ?: return null }
+        if (values.size > 3) return null
+        return Glass(
+            liquid = true,
+            blur = values.getOrNull(0)?.coerceAtMost(MAX_RADIUS) ?: LIQUID_BLUR,
+            refraction = values.getOrNull(1)?.coerceAtMost(MAX_STRENGTH) ?: 1f,
+            highlight = values.getOrNull(2)?.coerceAtMost(MAX_STRENGTH) ?: 1f
+        )
+    }
+
+    private fun number(text: String): Float? =
+        text.trim().removeSuffix("px").trim().toFloatOrNull()?.takeIf { it >= 0f }
 
     /** 物理像素半径（约等于高斯模糊的 σ）换算成档位。 */
     fun level(physicalRadius: Float): Level {

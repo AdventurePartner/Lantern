@@ -19,6 +19,7 @@ import kotlin.math.max
  * NeoForge 1.21.10 / 1.21.11 模块有同名的 blaze3d 副本）。
  * GameRendererMixin 在 render 里 new GuiGraphics 时调 [capture]：此时主画面是世界与手持物，界面还没开始画。
  * 下降链读主画面逐级降到 1/2^n，每个档位再从第 n 级升回 1/2 分辨率；结果只在本帧有效。
+ * 液态玻璃在画界面时由 [drawLiquid] 直接用 lantern_backdrop_liquid 着色器逐块画到主画面上。
  * 着色器 json 的 blend 必须与原版 position_tex 等相同：1.20.1 的 ShaderInstance.apply 按静态缓存的 BlendMode
  * 切换混合，写成不透明会让之后第一个原版着色器重设混合函数，冲掉暗角自设的混合，整个世界画面被盖黑。
  */
@@ -38,6 +39,9 @@ object BackdropRenderer {
             field = value
             failed = false
         }
+
+    @JvmStatic
+    var liquidShader: ShaderInstance? = null
 
     /** 下降时按一个源纹素取对角，比半纹素更不容易在画面移动时闪 */
     private const val DOWN_OFFSET = 2f
@@ -82,7 +86,10 @@ object BackdropRenderer {
         try {
             RenderSystem.disableBlend()
             blur(main, levels, downShader, upShader)
-            if (selfCheck) finishSelfCheck(ready.size == levels.size && probe(downShader, upShader), "")
+            if (selfCheck) {
+                if (liquidShader == null) finishSelfCheck(false, "液态玻璃着色器没有加载")
+                else finishSelfCheck(ready.size == levels.size && probe(downShader, upShader), "")
+            }
         } catch (e: Exception) {
             failed = true
             ready.clear()
@@ -105,6 +112,36 @@ object BackdropRenderer {
         RenderSystem.defaultBlendFunc()
         BackdropVertices.drawQuads(graphics.pose().last().pose(), quads)
         RenderSystem.disableBlend()
+    }
+
+    /**
+     * 画一块液态玻璃：按 GUI 位姿画盒子矩形，片元着色器按 [shape] 逐像素算圆角、折射与高光，
+     * scissor 照常生效。着色器没加载时返回 false，由调用方退回毛玻璃。
+     */
+    fun drawLiquid(
+        graphics: GuiGraphics,
+        level: BackdropFilter.Level,
+        x: Int, y: Int, width: Int, height: Int,
+        shape: LiquidShape
+    ): Boolean {
+        val shader = liquidShader ?: return false
+        val target = BackdropFilter.nearest(level, ready.keys)?.let { ready[it] } ?: return true
+        val main = Minecraft.getInstance().mainRenderTarget
+        graphics.flush()
+        shader.safeGetUniform("Rect").set(shape.x, shape.y, shape.width, shape.height)
+        shader.safeGetUniform("Shape").set(shape.radius, shape.band, shape.displacement, shape.dispersion)
+        shader.safeGetUniform("Look").set(shape.highlight, shape.rimWidth, shape.brighten, 0f)
+        shader.safeGetUniform("Target").set(main.width.toFloat(), main.height.toFloat(), 0f, 0f)
+        RenderSystem.setShaderTexture(0, target.colorTextureId)
+        RenderSystem.setShader { shader }
+        RenderSystem.enableBlend()
+        RenderSystem.defaultBlendFunc()
+        BackdropVertices.drawRect(
+            graphics.pose().last().pose(),
+            x.toFloat(), y.toFloat(), (x + width).toFloat(), (y + height).toFloat()
+        )
+        RenderSystem.disableBlend()
+        return true
     }
 
     private fun blur(main: RenderTarget, levels: List<BackdropFilter.Level>, downShader: ShaderInstance, upShader: ShaderInstance) {

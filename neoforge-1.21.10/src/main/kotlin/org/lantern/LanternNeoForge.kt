@@ -106,12 +106,13 @@ class LanternNeoForge(modBus: IEventBus) {
             ModelEvent.ModifyBakingResult::class.java,
             Consumer<ModelEvent.ModifyBakingResult>(LanternItemModels::modifyBakingResult)
         )
-        // 毛玻璃模糊的两条管线，随资源重载预编译
+        // 毛玻璃模糊与液态玻璃的管线，随资源重载预编译
         modBus.addListener(
             RegisterRenderPipelinesEvent::class.java,
             Consumer<RegisterRenderPipelinesEvent> { event ->
                 event.registerPipeline(BackdropRenderer.DOWN_PIPELINE)
                 event.registerPipeline(BackdropRenderer.UP_PIPELINE)
+                event.registerPipeline(BackdropRenderer.LIQUID_PIPELINE)
             }
         )
         Lantern.logger.info("Lantern NeoForge 1.21.10 initialized successfully")

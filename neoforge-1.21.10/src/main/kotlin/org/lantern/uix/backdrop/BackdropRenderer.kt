@@ -20,6 +20,7 @@ import org.lantern.platform.IdentifierBridge
 import org.lwjgl.system.MemoryStack
 import java.util.OptionalInt
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -28,18 +29,34 @@ import kotlin.math.roundToInt
  * GameRendererMixin 在 render 里 guiRenderState.reset() 前调 [capture]：此时主画面是世界与手持物，
  * 界面要到帧末 guiRenderer.render 才统一绘制，本帧收集的取样块用的就是这里算出的结果。
  * 下降链读主画面逐级降到 1/2^n，每个档位再从第 n 级升回 1/2 分辨率。
+ * 液态玻璃要逐块传参数，收集阶段没法设 uniform：[drawLiquid] 只登记形状、提交一个贴回离屏槽纹理的取样块，
+ * GameRendererMixin 在 guiRenderer.render 之前调 [renderLiquid] 把各槽画好，界面绘制时读到的就是本帧结果。
  */
 object BackdropRenderer {
 
     @JvmField
-    val DOWN_PIPELINE: RenderPipeline = pipeline("down")
+    val DOWN_PIPELINE: RenderPipeline = pipeline("down", "BackdropConfig")
 
     @JvmField
-    val UP_PIPELINE: RenderPipeline = pipeline("up")
+    val UP_PIPELINE: RenderPipeline = pipeline("up", "BackdropConfig")
+
+    @JvmField
+    val LIQUID_PIPELINE: RenderPipeline = pipeline("liquid", "LiquidConfig")
 
     /** 下降时按一个源纹素取对角，比半纹素更不容易在画面移动时闪 */
     private const val DOWN_OFFSET = 2f
     private const val IDLE_RELEASE_MS = 10_000L
+    /** 液态玻璃槽纹理按这个粒度取整、只增不减，拖动改尺寸时不用每帧重建 */
+    private const val SLOT_GRANULARITY = 64
+    /** LiquidConfig：Rect、Shape、Look、Target 四个 vec4 */
+    private const val LIQUID_CONFIG_SIZE = 64
+
+    /** 一块液态玻璃的离屏槽：收集阶段登记，[renderLiquid] 画好后由界面贴回 */
+    private class LiquidSlot(val config: GpuBuffer) {
+        var target: TextureTarget? = null
+        var shape: LiquidShape? = null
+        var source: RenderTarget? = null
+    }
 
     /** 下标 i = 第 i 级（尺寸为主画面的 1/2^i），0 不用 */
     private val down = arrayOfNulls<TextureTarget>(BackdropFilter.MAX_ITERATIONS + 1)
@@ -50,18 +67,21 @@ object BackdropRenderer {
     private val ready = HashMap<BackdropFilter.Level, RenderTarget>()
     /** 各偏移值的 uniform 缓冲（取值只有几种，常驻） */
     private val configs = HashMap<Float, GpuBuffer>()
+    private val slots = ArrayList<LiquidSlot>()
+    /** 本帧已登记的液态玻璃块数（用掉 slots 的前这么多个） */
+    private var pending = 0
     private var width = 0
     private var height = 0
     private var lastUsed = 0L
     private var failed = false
     private var selfCheckDone = false
 
-    private fun pipeline(name: String): RenderPipeline = RenderPipeline.builder(RenderPipelines.POST_PROCESSING_SNIPPET)
+    private fun pipeline(name: String, config: String): RenderPipeline = RenderPipeline.builder(RenderPipelines.POST_PROCESSING_SNIPPET)
         .withLocation(IdentifierBridge.of(Lantern.MOD_ID, "pipeline/backdrop_$name"))
         .withVertexShader("core/screenquad")
         .withFragmentShader(IdentifierBridge.of(Lantern.MOD_ID, "backdrop/$name"))
         .withSampler("InSampler")
-        .withUniform("BackdropConfig", UniformType.UNIFORM_BUFFER)
+        .withUniform(config, UniformType.UNIFORM_BUFFER)
         .withoutBlend()
         .build()
 
@@ -70,6 +90,8 @@ object BackdropRenderer {
     @JvmStatic
     fun capture() {
         ready.clear()
+        // 上一帧没走到 guiRenderer.render 时遗留的登记作废
+        pending = 0
         val minecraft = Minecraft.getInstance()
         // 自检等首轮资源加载结束后跑一次，此时多半在标题画面
         val selfCheck = BackdropFilter.selfCheckRequested && !selfCheckDone && minecraft.overlay == null
@@ -85,7 +107,8 @@ object BackdropRenderer {
             blur(minecraft.mainRenderTarget, levels)
             if (selfCheck) {
                 selfCheckDone = true
-                val compiled = listOf(DOWN_PIPELINE, UP_PIPELINE).all { RenderSystem.getDevice().precompilePipeline(it).isValid }
+                val compiled = listOf(DOWN_PIPELINE, UP_PIPELINE, LIQUID_PIPELINE)
+                    .all { RenderSystem.getDevice().precompilePipeline(it).isValid }
                 if (!compiled || ready.size != levels.size) finishSelfCheck(false, "pipeline invalid or levels missing")
                 else probe()
             }
@@ -121,6 +144,96 @@ object BackdropRenderer {
             )
         }
     }
+
+    /**
+     * 登记一块液态玻璃并提交贴回它离屏槽的取样块（盒子矩形，槽纹理自下而上，v 翻转）；
+     * 槽内容在 [renderLiquid] 里画。本版总能画，恒返回 true。
+     */
+    fun drawLiquid(
+        graphics: GuiGraphics,
+        level: BackdropFilter.Level,
+        x: Int, y: Int, width: Int, height: Int,
+        shape: LiquidShape
+    ): Boolean {
+        val source = BackdropFilter.nearest(level, ready.keys)?.let { ready[it] } ?: return true
+        val slot = slot(pending, ceil(shape.width).toInt(), ceil(shape.height).toInt())
+        val target = slot.target ?: return true
+        val view = target.colorTextureView ?: return true
+        pending++
+        slot.shape = shape
+        slot.source = source
+        graphics.submitGuiElementRenderState(
+            BlitRenderState(
+                RenderPipelines.GUI_TEXTURED, TextureSetup.singleTexture(view), Matrix3x2f(graphics.pose()),
+                x, y, x + width, y + height,
+                0f, shape.width / target.width, 1f, 1f - shape.height / target.height,
+                -1,
+                graphics.peekScissorStack()
+            )
+        )
+        return true
+    }
+
+    /** guiRenderer.render 之前：把本帧登记的液态玻璃逐块画进各自的槽纹理。 */
+    @JvmStatic
+    fun renderLiquid() {
+        if (pending == 0) return
+        val count = pending
+        pending = 0
+        val main = Minecraft.getInstance().mainRenderTarget
+        try {
+            val encoder = RenderSystem.getDevice().createCommandEncoder()
+            for (i in 0 until count) {
+                val slot = slots[i]
+                val target = slot.target ?: continue
+                val shape = slot.shape ?: continue
+                val source = slot.source ?: continue
+                slot.shape = null
+                slot.source = null
+                MemoryStack.stackPush().use { stack ->
+                    val data = Std140Builder.onStack(stack, LIQUID_CONFIG_SIZE)
+                        .putVec4(shape.x, shape.y, shape.width, shape.height)
+                        .putVec4(shape.radius, shape.band, shape.displacement, shape.dispersion)
+                        .putVec4(shape.highlight, shape.rimWidth, shape.brighten, 0f)
+                        .putVec4(main.width.toFloat(), main.height.toFloat(), target.width.toFloat(), target.height.toFloat())
+                        .get()
+                    encoder.writeToBuffer(slot.config.slice(), data)
+                }
+                encoder.createRenderPass({ "Lantern liquid glass" }, target.colorTextureView!!, OptionalInt.of(0)).use { pass ->
+                    pass.setPipeline(LIQUID_PIPELINE)
+                    pass.setUniform("LiquidConfig", slot.config)
+                    pass.bindSampler("InSampler", source.colorTextureView)
+                    pass.draw(0, 3)
+                }
+            }
+        } catch (e: Exception) {
+            failed = true
+            ready.clear()
+            Lantern.logger.error("[Lantern] 液态玻璃绘制失败，本次运行不再绘制 backdrop-filter", e)
+        }
+    }
+
+    /** 第 [index] 个槽，纹理至少 [w]×[h] */
+    private fun slot(index: Int, w: Int, h: Int): LiquidSlot {
+        while (slots.size <= index) {
+            val config = RenderSystem.getDevice().createBuffer(
+                { "Lantern liquid glass config" }, GpuBuffer.USAGE_UNIFORM or GpuBuffer.USAGE_COPY_DST, LIQUID_CONFIG_SIZE
+            )
+            slots.add(LiquidSlot(config))
+        }
+        val slot = slots[index]
+        val current = slot.target
+        if (current == null || current.width < w || current.height < h) {
+            current?.destroyBuffers()
+            slot.target = target(
+                roundUp(max(w, current?.width ?: 0)),
+                roundUp(max(h, current?.height ?: 0))
+            )
+        }
+        return slot
+    }
+
+    private fun roundUp(size: Int): Int = (max(size, 1) + SLOT_GRANULARITY - 1) / SLOT_GRANULARITY * SLOT_GRANULARITY
 
     private fun blur(main: RenderTarget, levels: List<BackdropFilter.Level>) {
         resize(main.width, main.height)
@@ -199,6 +312,12 @@ object BackdropRenderer {
         }
         outputs.forEach { it.destroyBuffers() }
         outputs.clear()
+        slots.forEach {
+            it.target?.destroyBuffers()
+            it.config.close()
+        }
+        slots.clear()
+        pending = 0
         ready.clear()
         width = 0
         height = 0
