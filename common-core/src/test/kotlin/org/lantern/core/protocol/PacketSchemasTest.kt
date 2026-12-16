@@ -12,7 +12,7 @@ class PacketSchemasTest {
      */
     @Test
     fun `schema changes come with a protocol version bump`() {
-        assertEquals(4, LanternProtocol.PROTOCOL_VERSION)
-        assertEquals("f218bb9", PacketSchemas.fingerprint())
+        assertEquals(5, LanternProtocol.PROTOCOL_VERSION)
+        assertEquals("7659d82f", PacketSchemas.fingerprint())
     }
 }

@@ -182,6 +182,23 @@ object PacketSamples {
             it.addProperty("enabled", false)
             it.addProperty("target", PLAYER)
         },
+        31 to obj {
+            it.addProperty("uuid", PLAYER)
+            it.add("values", obj { values ->
+                values.addProperty("player_level", "42")
+                values.addProperty("guild", "\uE101 晨星")
+            })
+            it.add("clear", JsonArray())
+            it.addProperty("reset", true)
+        },
+        31 to obj {
+            it.addProperty("uuid", ENTITY)
+            it.add("values", JsonObject())
+            val clear = JsonArray()
+            clear.add("hp")
+            it.add("clear", clear)
+            it.addProperty("reset", false)
+        },
         99 to obj { it.addProperty("full", false) }
     )
 

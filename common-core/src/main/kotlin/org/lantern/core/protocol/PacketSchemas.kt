@@ -125,6 +125,8 @@ internal object PacketSchemas {
         ),
         // 调试叠层开关；target 为空 = 看准星对准的实体
         30 to record(bool("enabled"), uuid("target")),
+        // 实体变量：挂在该实体上的世界图片文字里 %键% 的取值；reset 先清空整张表再写 values
+        31 to record(uuid("uuid"), map("values", FieldType.Str), list("clear", FieldType.Str), bool("reset")),
         99 to record(bool("full"))
     )
 

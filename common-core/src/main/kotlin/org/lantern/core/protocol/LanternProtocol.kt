@@ -266,7 +266,7 @@ object LanternProtocol {
     const val CHANNEL_MAIN = "lantern:main"
 
     /** 线上格式或 [PacketSchemas] 有任何改动都要加一 */
-    const val PROTOCOL_VERSION = 4
+    const val PROTOCOL_VERSION = 5
     /** 第一版：type 0 + int packetId + JSON 文本 */
     const val LEGACY_JSON_PROTOCOL_VERSION = 1
 
