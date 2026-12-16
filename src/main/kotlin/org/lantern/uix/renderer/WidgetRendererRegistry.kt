@@ -12,6 +12,7 @@ import org.lantern.uix.renderer.impl.InputRenderer
 import org.lantern.uix.renderer.impl.PanelRenderer
 import org.lantern.uix.renderer.impl.ProgressBarRenderer
 import org.lantern.uix.renderer.impl.SlotRenderer
+import org.lantern.uix.renderer.impl.TabIndicatorRenderer
 import org.lantern.uix.renderer.impl.TextRenderer
 import org.lantern.uix.renderer.impl.VanillaElementRenderer
 import org.lantern.uix.style.Display
@@ -34,6 +35,12 @@ object WidgetRendererRegistry {
         register("vanilla", VanillaElementRenderer)
         register("icon-bar", IconBarRenderer)
         register("progress-bar", ProgressBarRenderer)
+        // tabs 的各部分都是容器，按面板画（NeoForge 1.21.10/11 各有 PanelRenderer 副本，这里不用跟着加）
+        register("tabs", PanelRenderer)
+        register("tab", PanelRenderer)
+        register("tab-list", PanelRenderer)
+        register("tab-header", PanelRenderer)
+        register("tab-indicator", TabIndicatorRenderer)
     }
 
     fun register(type: String, renderer: IWidgetRenderer<*>) {

@@ -31,6 +31,8 @@ import org.lantern.uix.widget.slot.HotbarSelectionWidgetImpl
 import org.lantern.uix.widget.slot.SlotWidgetImpl
 import org.lantern.uix.widget.stat.IconBarWidgetImpl
 import org.lantern.uix.widget.stat.ProgressBarWidgetImpl
+import org.lantern.uix.widget.tabs.TabWidgetImpl
+import org.lantern.uix.widget.tabs.TabsWidgetImpl
 import org.lantern.uix.widget.text.TextWidgetImpl
 import org.lantern.uix.widget.vanilla.VanillaElementWidgetImpl
 import org.lantern.uix.properties.impl.ImageProperties
@@ -179,6 +181,8 @@ object UiParser {
             "icon-bar" -> IconBarWidgetImpl(parseStat(type, node), parseTextures(node))
             "progress-bar" -> ProgressBarWidgetImpl(parseStat(type, node), parseTextures(node))
             "div" -> PanelWidgetImpl("div")
+            "tabs" -> TabsWidgetImpl()
+            "tab" -> TabWidgetImpl()
             else -> PanelWidgetImpl()
         }
 
@@ -186,7 +190,10 @@ object UiParser {
         widget.tooltip = readText(node, "tooltip")
         widget.id = node.get("id")?.takeIf { it.isJsonPrimitive }?.asString ?: ""
 
-        if (widget is PanelWidgetImpl) {
+        if (widget is TabsWidgetImpl) {
+            parseTabs(widget, node, resolvedStyle, styleSheet)
+        } else if (widget is PanelWidgetImpl) {
+            if (widget is TabWidgetImpl) parseTab(widget, node, resolvedStyle, styleSheet)
             // 节点级 index：兄弟节点间升序稳定排序（同值保持书写顺序），不改变所属渲染层
             node.getAsJsonArray("children")
                 ?.map { it as JsonObject }
@@ -199,6 +206,47 @@ object UiParser {
         }
 
         return widget
+    }
+
+    /**
+     * tabs：子节点只认 tab（标签头随 tab 一起放进标签栏），其他类型告警后丢掉；
+     * `selected` 是默认选中的 tab id，没写或对不上时选第一个没禁用的。
+     */
+    private fun parseTabs(tabs: TabsWidgetImpl, node: JsonObject, style: StyleRule, styleSheet: StyleSheet) {
+        tabs.rule = style
+        node.getAsJsonArray("children")
+            ?.map { it as JsonObject }
+            ?.sortedBy { it.get("index")?.takeIf { p -> p.isJsonPrimitive }?.asInt ?: 0 }
+            ?.forEach { childObj ->
+                val child = parseNode(childObj, styleSheet)
+                if (child is TabWidgetImpl) {
+                    tabs.addTab(child)
+                } else {
+                    Lantern.logger.warn("[Lantern] tabs '{}' 里只能放 tab，忽略了一个 {} 节点", tabs.id, child.widgetType)
+                }
+            }
+        tabs.selectInitial(node.get("selected")?.takeIf { it.isJsonPrimitive }?.asString)
+    }
+
+    /** tab：`header` 节点（一个或列表）当标签头，没写时用 `title` 文字，都没写时用 id。 */
+    private fun parseTab(tab: TabWidgetImpl, node: JsonObject, style: StyleRule, styleSheet: StyleSheet) {
+        tab.rule = style
+        tab.disabled = node.get("disabled")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false
+        val headerNodes = when (val header = node.get("header")) {
+            null -> emptyList()
+            is JsonArray -> header.filterIsInstance<JsonObject>()
+            is JsonObject -> listOf(header)
+            else -> emptyList()
+        }
+        if (headerNodes.isEmpty()) {
+            tab.setTitle(readText(node, "title").ifEmpty { tab.id })
+            return
+        }
+        headerNodes.forEach { headerObj ->
+            val child = parseNode(headerObj, styleSheet)
+            child.parent = tab.header
+            tab.header.children.add(child)
+        }
     }
 
     /** `style-ref`：服务端下发空格分隔的名字（`ui.create` 也可以传数组），从左到右叠加。 */

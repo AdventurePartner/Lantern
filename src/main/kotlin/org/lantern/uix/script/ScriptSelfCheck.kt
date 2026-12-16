@@ -5,6 +5,9 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import org.lantern.Lantern
 import org.lantern.internal.parser.UiParser
+import org.lantern.uix.style.Display
+import org.lantern.uix.style.StyleProperty
+import org.lantern.uix.widget.tabs.TabWidgetImpl
 import org.mozilla.javascript.RhinoException
 import org.mozilla.javascript.ScriptableObject
 
@@ -72,7 +75,69 @@ internal object ScriptSelfCheck {
             }
         }
         check("ui api end to end") { apiRoundTrip() }
+        check("tabs end to end") { tabsRoundTrip() }
         return results
+    }
+
+    /**
+     * tabs：默认选中跳过禁用的、脚本写 selected 不触发 change、点标签头触发、点禁用的无效、
+     * 增删 tab（删掉选中的改选相邻的）、内部组件不能删；再从宿主侧确认面板隐藏与标签头的状态样式
+     */
+    private fun tabsRoundTrip(): Boolean {
+        val script = """
+            var log = [];
+            var t = ui.find('tabs');
+            log.push(t.selected);
+            var changes = [];
+            t.on('change', (k) => changes.push(k));
+            t.selected = 'b'; log.push(t.selected); log.push(changes.length);
+            ui.find('a').header.click(); log.push(t.selected); log.push(changes.join(','));
+            ui.find('z').header.click(); log.push(t.selected);
+            log.push(ui.find('b').selected);
+            var c = ui.create({ type: 'tab', id: 'c', title: 'C' });
+            t.append(c); log.push(t.children.length); log.push(c.header.children.length);
+            t.selected = 'c'; c.remove(); log.push(t.selected);
+            try { ui.find('b').header.remove(); log.push('removed'); } catch (e) { log.push('blocked'); }
+            var result = log.join('|');
+        """.trimIndent()
+        val screen = JsonObject().apply {
+            addProperty("id", SCREEN_ID)
+            addProperty("screen-type", "hud")
+            add("root", JsonParser.parseString(
+                """{"type":"div","style":{"display":"flex"},"children":[
+                    {"type":"tabs","id":"tabs","children":[
+                        {"type":"tab","id":"z","title":"Z","disabled":true},
+                        {"type":"tab","id":"a","title":"A","children":[{"type":"text","text":"a"}]},
+                        {"type":"tab","id":"b","header":[{"type":"text","text":"B"}]}]}]}"""
+            ))
+            add("scripts", JsonArray().apply {
+                add(JsonObject().apply {
+                    addProperty("name", "selfcheck-tabs.js")
+                    addProperty("source", script)
+                })
+            })
+        }
+        try {
+            UiParser.parseScreens(JsonArray().apply { add(screen) }, null)
+            val runtime = ScriptRuntime.script(SCREEN_ID) ?: return false
+            val result = ScriptEngine.withContext(ScriptEngine.CALL_BUDGET_MS) { _ ->
+                ScriptableObject.getProperty(runtime.scope, "result").toString()
+            }
+            val tabA = WidgetHandle.findWidget(runtime.root, "a") as? TabWidgetImpl ?: return false
+            val tabB = WidgetHandle.findWidget(runtime.root, "b") as? TabWidgetImpl ?: return false
+            val host = listOf(
+                Display.isNone(tabA),
+                Display.isNone(tabB),
+                tabB.header.style.getString(StyleProperty.COLOR),
+                tabA.header.style.getString(StyleProperty.COLOR)
+            ).joinToString("|")
+            val actual = "$result|$host"
+            val expected = "a|b|0|a|a|a|false|4|1|b|blocked|true|false|#FFFFFF|#A0A0A0"
+            if (actual != expected) Lantern.logger.warn("[Lantern/Script] selfcheck tabs: expected {} got {}", expected, actual)
+            return actual == expected
+        } finally {
+            UiParser.resetAll()
+        }
     }
 
     /**

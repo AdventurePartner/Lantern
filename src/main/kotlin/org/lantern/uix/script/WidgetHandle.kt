@@ -9,6 +9,7 @@ import org.lantern.uix.event.MouseEvent
 import org.lantern.uix.input.FocusManager
 import org.lantern.uix.layout.LayoutOverrides
 import org.lantern.uix.layout.WidgetGeometry
+import org.lantern.uix.style.StatefulStyle
 import org.lantern.uix.style.StyleProperty
 import org.lantern.uix.style.StyleRule
 import org.lantern.uix.widget.BaseWidget
@@ -18,6 +19,11 @@ import org.lantern.uix.widget.button.ButtonWidgetImpl
 import org.lantern.uix.widget.image.ImageWidgetImpl
 import org.lantern.uix.widget.input.InputWidgetImpl
 import org.lantern.uix.widget.panel.PanelWidgetImpl
+import org.lantern.uix.widget.tabs.TabHeaderWidgetImpl
+import org.lantern.uix.widget.tabs.TabIndicatorWidgetImpl
+import org.lantern.uix.widget.tabs.TabListWidgetImpl
+import org.lantern.uix.widget.tabs.TabWidgetImpl
+import org.lantern.uix.widget.tabs.TabsWidgetImpl
 import org.mozilla.javascript.Context
 import org.mozilla.javascript.Function
 import org.mozilla.javascript.LambdaFunction
@@ -57,6 +63,13 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
         "password" -> (widget as? InputWidgetImpl)?.password ?: Undefined.instance
         "key" -> (widget as? ButtonWidgetImpl)?.let { it.key?.text ?: "" } ?: Undefined.instance
         "hovered" -> widget.hovered
+        "selected" -> when (widget) {
+            is TabsWidgetImpl -> widget.selectedTab?.let { widget.keyOf(it) }
+            is TabWidgetImpl -> widget.isSelected
+            else -> Undefined.instance
+        }
+        "disabled" -> (widget as? TabWidgetImpl)?.disabled ?: Undefined.instance
+        "header" -> (widget as? TabWidgetImpl)?.let { of(it.header) } ?: Undefined.instance
         "visible" -> widget.style.getBoolean(StyleProperty.VISIBLE)
         "display" -> widget.style.getString(StyleProperty.DISPLAY)
         "width" -> WidgetGeometry.box(widget).width
@@ -90,6 +103,11 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
                 is InputWidgetImpl -> widget.onChange = text(value)
                 else -> unsupported(name)
             }
+            "selected" -> setSelected(value)
+            "disabled" -> {
+                (widget as? TabWidgetImpl ?: unsupported(name)).disabled = Context.toBoolean(value)
+                ScriptRuntime.markDirty(widget)
+            }
             "visible" -> style().set(StyleProperty.VISIBLE, Context.toBoolean(value))
             "display" -> style().set(StyleProperty.DISPLAY, if (isEmpty(value)) null else text(value))
             "width" -> setSize(width = if (isEmpty(value)) null else Context.toNumber(value).toInt(), keepHeight = true)
@@ -105,6 +123,8 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
         if (widget is ITextHolder) own.add("text")
         if (widget is InputWidgetImpl) own.add("value")
         if (widget is ImageWidgetImpl) own.add("texture")
+        if (widget is TabsWidgetImpl) own.add("selected")
+        if (widget is TabWidgetImpl) own.addAll(listOf("selected", "disabled"))
         return (own + super.getIds()).toTypedArray()
     }
 
@@ -123,6 +143,15 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
         holder.text = text(value)
         // 脚本接管这段文字：变量刷新不再按模板覆盖它
         PlaceholderStore.release(widget)
+        ScriptRuntime.markDirty(widget)
+    }
+
+    /** tabs 的 `selected`：按 tab 的 id（没写 id 的按序号）选中，不触发 change */
+    private fun setSelected(value: Any?) {
+        val tabs = widget as? TabsWidgetImpl ?: unsupported("selected")
+        val key = text(value)
+        val tab = tabs.find(key) ?: throw Context.reportRuntimeError("没有键为 '$key' 的 tab")
+        tabs.select(tab, byUser = false)
         ScriptRuntime.markDirty(widget)
     }
 
@@ -153,7 +182,9 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
 
     private fun children(): Scriptable {
         val cx = Context.getCurrentContext()
-        val list = widget.getChildren().filterIsInstance<IWidget>().map { of(it) }
+        // tabs 只列出 tab，内部的标签栏不给脚本
+        val widgets = if (widget is TabsWidgetImpl) widget.tabs else widget.getChildren().filterIsInstance<IWidget>()
+        val list = widgets.map { of(it) }
         return cx.newArray(ScriptEngine.shared, list.toTypedArray<Any?>())
     }
 
@@ -189,8 +220,12 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
                     ?: throw Context.reportRuntimeError("只有 input 组件有 '$event' 事件")
                 if (event == "input") input.onInput { dispatchValue("input", it) } else input.onSubmit { dispatchValue("submit", it) }
             }
+            "change" -> {
+                val tabs = widget as? TabsWidgetImpl ?: throw Context.reportRuntimeError("只有 tabs 组件有 'change' 事件")
+                tabs.onChange { dispatchValue("change", it) }
+            }
             else -> throw Context.reportRuntimeError(
-                "未知的组件事件 '$event'，可用: click, pointerdown, pointerdrag, pointerup, enter, leave, input, submit"
+                "未知的组件事件 '$event'，可用: click, pointerdown, pointerdrag, pointerup, enter, leave, input, submit, change"
             )
         }
     }
@@ -216,7 +251,17 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
     private fun insert(child: WidgetHandle, index: Int?) {
         val panel = widget as? PanelWidgetImpl ?: throw Context.reportRuntimeError("只有 panel / div 能放子组件")
         val target = child.widget
+        if (isInternal(target)) throw Context.reportRuntimeError("tabs 的内部组件不能移动")
+        if (panel is TabListWidgetImpl) throw Context.reportRuntimeError("标签栏不能直接放组件，往 tabs 里放 tab")
         if (isWithin(panel, target)) throw Context.reportRuntimeError("不能把组件放进它自己或它的子组件里")
+        if (panel is TabsWidgetImpl) {
+            // index 按 tab 计（不算内部的标签栏），标签头随 tab 一起放进标签栏
+            val tab = target as? TabWidgetImpl ?: throw Context.reportRuntimeError("tabs 里只能放 tab")
+            panel.addTab(tab, index)
+            ScriptRuntime.markDirty(panel)
+            return
+        }
+        if (target is TabWidgetImpl) throw Context.reportRuntimeError("tab 只能放进 tabs")
         (target.parent as? PanelWidgetImpl)?.let { old ->
             old.children.remove(target)
             ScriptRuntime.markDirty(old)
@@ -232,7 +277,8 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
 
         private val PROPERTIES = setOf(
             "id", "type", "screen", "text", "tooltip", "texture", "value", "placeholder", "action", "focused",
-            "password", "key", "hovered", "visible", "display", "width", "height", "rect", "style", "parent", "children"
+            "password", "key", "hovered", "visible", "display", "width", "height", "rect", "style", "parent", "children",
+            "selected", "disabled", "header"
         )
 
         fun of(widget: IWidget): WidgetHandle {
@@ -245,15 +291,28 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
             return handle
         }
 
-        /** 把 [widget] 移出组件树：结束指向它的鼠标捕获、悬停与输入焦点，再从父容器摘下 */
+        /**
+         * 把 [widget] 移出组件树：结束指向它的鼠标捕获、悬停与输入焦点，再从父容器摘下。
+         * tab 连同标签栏里的标签头一起摘，删的是选中的就改选相邻的。
+         */
         fun detach(widget: IWidget) {
             val parent = widget.parent as? PanelWidgetImpl ?: return
             EventDispatcher.forget(widget)
             FocusManager.focused?.let { if (isWithin(it, widget)) FocusManager.blur() }
-            parent.children.remove(widget)
-            widget.parent = null
+            if (parent is TabsWidgetImpl && widget is TabWidgetImpl) {
+                EventDispatcher.forget(widget.header)
+                FocusManager.focused?.let { if (isWithin(it, widget.header)) FocusManager.blur() }
+                parent.removeTab(widget)
+            } else {
+                parent.children.remove(widget)
+                widget.parent = null
+            }
             ScriptRuntime.markDirty(parent)
         }
+
+        /** tabs 自己维护的组件（标签栏、指示器、标签头）：脚本不能删也不能挪 */
+        private fun isInternal(widget: IWidget): Boolean =
+            widget is TabListWidgetImpl || widget is TabIndicatorWidgetImpl || widget is TabHeaderWidgetImpl
 
         fun findWidget(widget: IWidget, id: String): IWidget? {
             if (widget.id == id) return widget
@@ -321,11 +380,18 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
                     args[1]
                 }
                 method("remove", 0) { self, _ ->
+                    if (isInternal(self.widget)) throw Context.reportRuntimeError("tabs 的内部组件不能删除")
                     detach(self.widget)
                     self
                 }
                 method("clear", 0) { self, _ ->
-                    (self.widget as? PanelWidgetImpl)?.children?.toList()?.forEach { detach(it) }
+                    val children = when (val widget = self.widget) {
+                        is TabsWidgetImpl -> widget.tabs
+                        is TabListWidgetImpl -> throw Context.reportRuntimeError("tabs 的内部组件不能删除")
+                        is PanelWidgetImpl -> widget.children.toList()
+                        else -> emptyList()
+                    }
+                    children.forEach { detach(it) }
                     self
                 }
                 method("click", 0) { self, _ ->
@@ -352,9 +418,16 @@ internal class StyleHandle(private val widget: IWidget) : ScriptableObject() {
 
     override fun getClassName(): String = "Style"
 
+    /** 配置那一层的样式：标签头这类按状态叠样式的组件，叠出来的结果不能写回去，否则状态样式会被固化 */
+    private var base: StyleRule
+        get() = (widget as? StatefulStyle)?.baseStyle ?: widget.style
+        set(value) {
+            if (widget is StatefulStyle) widget.baseStyle = value else widget.style = value
+        }
+
     override fun get(name: String, start: Scriptable): Any? {
         val property = resolve(name) ?: return super.get(name, start)
-        return widget.style.get(property) ?: Undefined.instance
+        return base.get(property) ?: Undefined.instance
     }
 
     override fun has(name: String, start: Scriptable): Boolean = resolve(name) != null || super.has(name, start)
@@ -363,12 +436,13 @@ internal class StyleHandle(private val widget: IWidget) : ScriptableObject() {
         set(resolve(name) ?: throw unknown(name), value)
     }
 
-    override fun getIds(): Array<Any> = widget.style.properties.keys.map { it.key as Any }.toTypedArray()
+    override fun getIds(): Array<Any> = base.properties.keys.map { it.key as Any }.toTypedArray()
 
     /** 写一个样式；null / undefined 删掉它（回到默认） */
     fun set(property: StyleProperty, value: Any?) {
-        widget.style = if (value == null || Undefined.isUndefined(value)) {
-            StyleRule(widget.style.properties - property)
+        val current = base
+        base = if (value == null || Undefined.isUndefined(value)) {
+            current.copy(properties = current.properties - property)
         } else {
             val json = JsonObject()
             when (value) {
@@ -376,7 +450,7 @@ internal class StyleHandle(private val widget: IWidget) : ScriptableObject() {
                 is Number -> json.addProperty(property.key, value.toDouble())
                 else -> json.addProperty(property.key, Context.toString(value))
             }
-            widget.style.merge(StyleRule.fromJson(json))
+            current.merge(StyleRule.fromJson(json))
         }
         ScriptRuntime.markDirty(widget)
     }
@@ -413,7 +487,7 @@ internal class StyleHandle(private val widget: IWidget) : ScriptableObject() {
                 }
                 method("get", 1) { self, args ->
                     val key = Context.toString(args.getOrNull(0))
-                    self.widget.style.get(resolve(key) ?: throw unknown(key)) ?: Undefined.instance
+                    self.base.get(resolve(key) ?: throw unknown(key)) ?: Undefined.instance
                 }
                 method("set", 2) { self, args ->
                     val key = Context.toString(args.getOrNull(0))

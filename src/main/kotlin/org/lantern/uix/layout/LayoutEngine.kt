@@ -433,7 +433,8 @@ object LayoutEngine {
 
     // endregion
 
-    private fun resolveAnchoredPosition(
+    /** 按 `anchor` 与 margin 把 [widgetW]×[widgetH] 放进容器，返回相对容器左上角的坐标（tabs 指示器也用它）。 */
+    internal fun resolveAnchoredPosition(
         style: StyleRule,
         containerW: Int,
         containerH: Int,

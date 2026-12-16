@@ -41,6 +41,9 @@ enum class StyleProperty(val key: String) {
     ANCHOR("anchor"),
     OVERFLOW("overflow"),
 
+    // 过渡时长：tabs 指示器滑到新选中的标签头用，`200ms` / `0.2s` / 毫秒数 / `none`
+    TRANSITION("transition"),
+
     // 玩家拖右下角把手调整大小：none / both / horizontal / vertical
     RESIZE("resize"),
     RESIZE_HANDLE_COLOR("resize-handle-color"),
