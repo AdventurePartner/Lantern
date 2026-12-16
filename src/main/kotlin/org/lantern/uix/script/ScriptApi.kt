@@ -37,8 +37,8 @@ internal object ScriptApi {
     /** `ui.clickSlot` 每秒最多发这么多次点击，够一键存入这类批量操作，挡住写错的循环刷包 */
     private const val CLICK_SLOT_RATE_LIMIT = 20
 
-    /** `keydown` 只在 gui 里、没有输入框聚焦时触发 */
-    private val SCREEN_EVENTS = setOf("open", "close", "tick", "placeholders", "keydown")
+    /** `keydown` / `keyup` 只在 gui 里、没有输入框聚焦时触发 */
+    private val SCREEN_EVENTS = setOf("open", "close", "tick", "placeholders", "keydown", "keyup")
 
     /** `ui.clickSlot` 的操作 → (button, ClickType)，与原版容器界面里同一操作发出的点击一致 */
     private val SLOT_CLICKS: Map<String, Pair<Int, ClickType>> = HashMap<String, Pair<Int, ClickType>>().apply {

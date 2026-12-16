@@ -2,7 +2,10 @@ package org.lantern.uix
 
 import net.minecraft.client.gui.GuiGraphics
 import org.lantern.uix.enums.MountPoint
+import org.lantern.uix.event.Consumable
+import org.lantern.uix.event.EventType
 import org.lantern.uix.event.MouseEvent
+import org.lantern.uix.event.UiEvents
 
 abstract class BaseComponent : IComponent {
     // 当前挂载点坐标, 注意此处非实时
@@ -16,9 +19,8 @@ abstract class BaseComponent : IComponent {
 
     override var hovered: Boolean = false
 
-    private val clickHandlers = mutableListOf<(MouseEvent) -> Unit>()
-    private val enterHandlers = mutableListOf<(MouseEvent) -> Unit>()
-    private val leaveHandlers = mutableListOf<(MouseEvent) -> Unit>()
+    /** 事件 → 处理器；没挂过处理器的事件不占位 */
+    private val handlers = HashMap<EventType<*>, MutableList<(Any) -> Unit>>(4)
 
     override var x: Int
         get() = _x
@@ -41,39 +43,32 @@ abstract class BaseComponent : IComponent {
             _height = value
         }
 
-    override fun onClick(handler: (MouseEvent) -> Unit) {
-        clickHandlers.add(handler)
+    override val events: List<EventType<*>>
+        get() = UiEvents.BASE
+
+    override fun <E : Any> on(type: EventType<E>, handler: (E) -> Unit) {
+        require(type in events) { "${javaClass.simpleName} 没有 '${type.name}' 事件" }
+        @Suppress("UNCHECKED_CAST")
+        handlers.getOrPut(type) { ArrayList(1) }.add(handler as (Any) -> Unit)
     }
 
-    override fun onMouseEnter(handler: (MouseEvent) -> Unit) {
-        enterHandlers.add(handler)
-    }
-
-    override fun onMouseLeave(handler: (MouseEvent) -> Unit) {
-        leaveHandlers.add(handler)
-    }
-
-    override fun dispatchClick(event: MouseEvent) {
-        for (handler in clickHandlers) {
-            handler(event)
-            if (event.consumed) return
+    override fun <E : Any> emit(type: EventType<E>, event: E) {
+        val list = handlers[type] ?: return
+        // 按下标遍历：处理器里再挂的处理器从下一次事件起生效
+        for (i in 0 until list.size) {
+            list[i](event)
+            if (event is Consumable && event.consumed) return
         }
     }
 
     override fun dispatchMouseEnter(event: MouseEvent) {
         hovered = true
-        for (handler in enterHandlers) {
-            handler(event)
-            if (event.consumed) return
-        }
+        emit(UiEvents.ENTER, event)
     }
 
     override fun dispatchMouseLeave(event: MouseEvent) {
         hovered = false
-        for (handler in leaveHandlers) {
-            handler(event)
-            if (event.consumed) return
-        }
+        emit(UiEvents.LEAVE, event)
     }
 
     override fun getMount(point: MountPoint): IntArray {

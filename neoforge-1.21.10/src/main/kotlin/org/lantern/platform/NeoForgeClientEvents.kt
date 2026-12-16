@@ -74,6 +74,10 @@ object NeoForgeClientEvents {
             Consumer<ScreenEvent.MouseButtonReleased.Pre>(::onMouseReleased)
         )
         NeoForge.EVENT_BUS.addListener(
+            ScreenEvent.MouseScrolled.Pre::class.java,
+            Consumer<ScreenEvent.MouseScrolled.Pre>(::onMouseScrolled)
+        )
+        NeoForge.EVENT_BUS.addListener(
             RenderGuiLayerEvent.Pre::class.java,
             Consumer<RenderGuiLayerEvent.Pre>(::onRenderGuiLayer)
         )
@@ -349,6 +353,12 @@ object NeoForgeClientEvents {
 
     private fun onMouseReleased(event: ScreenEvent.MouseButtonReleased.Pre) {
         if (ScreenPointerInput.release(event.screen, event.mouseX, event.mouseY, event.button)) {
+            event.isCanceled = true
+        }
+    }
+
+    private fun onMouseScrolled(event: ScreenEvent.MouseScrolled.Pre) {
+        if (ScreenPointerInput.scroll(event.screen, event.mouseX, event.mouseY, event.scrollDeltaX, event.scrollDeltaY)) {
             event.isCanceled = true
         }
     }

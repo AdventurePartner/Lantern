@@ -83,7 +83,7 @@ object ForgeClientListener {
         wasMouseDown = false
     }
 
-    // 原版界面上的 overlay 与聊天栏里的 HUD：按下/松开（拖动在渲染时按帧推进）
+    // 原版界面上的 overlay 与聊天栏里的 HUD：按下/松开/滚轮（拖动在渲染时按帧推进）
     @SubscribeEvent
     fun onScreenMousePressed(event: ScreenEvent.MouseButtonPressed.Pre) {
         if (ScreenPointerInput.press(event.screen, event.mouseX, event.mouseY, event.button)) {
@@ -94,6 +94,14 @@ object ForgeClientListener {
     @SubscribeEvent
     fun onScreenMouseReleased(event: ScreenEvent.MouseButtonReleased.Pre) {
         if (ScreenPointerInput.release(event.screen, event.mouseX, event.mouseY, event.button)) {
+            event.isCanceled = true
+        }
+    }
+
+    /** 1.20.1 只有竖直滚动量 */
+    @SubscribeEvent
+    fun onScreenMouseScrolled(event: ScreenEvent.MouseScrolled.Pre) {
+        if (ScreenPointerInput.scroll(event.screen, event.mouseX, event.mouseY, 0.0, event.scrollDelta)) {
             event.isCanceled = true
         }
     }

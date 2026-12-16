@@ -6,8 +6,8 @@ import net.minecraft.client.gui.screens.Screen
 import org.lantern.Lantern
 import org.lantern.internal.storage.ScreenType
 import org.lantern.internal.storage.UiScreenStorage
-import org.lantern.internal.util.KeySpec
 import org.lantern.uix.canvas.impl.GuiCanvas
+import org.lantern.uix.event.KeyPressEvent
 import org.lantern.uix.layout.LayoutCache
 import org.lantern.uix.layout.LayoutOverrides
 import org.lantern.uix.widget.IWidget
@@ -145,11 +145,19 @@ object ScriptRuntime {
     }
 
     /** gui 里按下一个键（没有输入框聚焦时）：交给 `ui.on('keydown')`，返回脚本是否 consume 了它 */
-    fun onGuiKey(screenId: String, root: IWidget, keyCode: Int, modifiers: Int): Boolean {
+    fun onGuiKey(screenId: String, root: IWidget, keyCode: Int, modifiers: Int): Boolean =
+        fireKey(screenId, root, "keydown", keyCode, modifiers)
+
+    /** gui 里松开一个键（按下时交给了界面的键）：交给 `ui.on('keyup')` */
+    fun onGuiKeyUp(screenId: String, root: IWidget, keyCode: Int, modifiers: Int) {
+        fireKey(screenId, root, "keyup", keyCode, modifiers)
+    }
+
+    private fun fireKey(screenId: String, root: IWidget, name: String, keyCode: Int, modifiers: Int): Boolean {
         val script = scripts[screenId]?.takeIf { it.root === root && it.active } ?: return false
-        if (script.handlers["keydown"].isNullOrEmpty()) return false
-        val event = KeyEventObject(KeySpec.nameOf(keyCode) ?: "", keyCode, modifiers)
-        fire(script, "keydown", event)
+        if (script.handlers[name].isNullOrEmpty()) return false
+        val event = KeyPressEvent(keyCode, modifiers)
+        fire(script, name, KeyEventObject(event))
         return event.consumed
     }
 
@@ -328,7 +336,7 @@ internal class ScreenScript(
     val root: IWidget,
     val scope: ScriptableObject
 ) {
-    /** `ui.on`：open / close / tick / placeholders */
+    /** `ui.on`：open / close / tick / placeholders / keydown / keyup */
     val handlers = HashMap<String, MutableList<Function>>()
 
     /** `server.on` */

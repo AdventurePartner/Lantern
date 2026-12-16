@@ -5,6 +5,8 @@ import org.lantern.internal.placeholder.PlaceholderStore
 import org.lantern.internal.storage.UiScreenStorage
 import org.lantern.internal.util.KeySpec
 import org.lantern.uix.event.EventDispatcher
+import org.lantern.uix.event.EventType
+import org.lantern.uix.event.KeyPressEvent
 import org.lantern.uix.event.MouseEvent
 import org.lantern.uix.input.FocusManager
 import org.lantern.uix.layout.LayoutOverrides
@@ -206,40 +208,29 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
         if (fn == null) list.clear() else list.removeAll { it.fn === fn }
     }
 
-    /** 组件的处理器列表只能加不能删，所以每种事件只挂一个桥，增删都在 [listeners] 里做 */
+    /**
+     * 组件的处理器列表只能加不能删，所以每种事件只挂一个桥，增删都在 [listeners] 里做。
+     * 能挂哪些事件由组件自己声明（[IWidget.events]：基础事件 + 该控件的扩展事件）。
+     */
     private fun bridge(event: String) {
-        when (event) {
-            "click" -> widget.onClick { dispatchMouse("click", it) }
-            "pointerdown" -> widget.onPointerDown { dispatchMouse("pointerdown", it) }
-            "pointerdrag" -> widget.onPointerDrag { dispatchMouse("pointerdrag", it) }
-            "pointerup" -> widget.onPointerUp { dispatchMouse("pointerup", it) }
-            "enter" -> widget.onMouseEnter { dispatchMouse("enter", it) }
-            "leave" -> widget.onMouseLeave { dispatchMouse("leave", it) }
-            "input", "submit" -> {
-                val input = widget as? InputWidgetImpl
-                    ?: throw Context.reportRuntimeError("只有 input 组件有 '$event' 事件")
-                if (event == "input") input.onInput { dispatchValue("input", it) } else input.onSubmit { dispatchValue("submit", it) }
-            }
-            "change" -> {
-                val tabs = widget as? TabsWidgetImpl ?: throw Context.reportRuntimeError("只有 tabs 组件有 'change' 事件")
-                tabs.onChange { dispatchValue("change", it) }
-            }
-            else -> throw Context.reportRuntimeError(
-                "未知的组件事件 '$event'，可用: click, pointerdown, pointerdrag, pointerup, enter, leave, input, submit, change"
-            )
-        }
+        val type = widget.events.firstOrNull { it.name == event } ?: throw Context.reportRuntimeError(
+            "${widget.widgetType} 组件没有 '$event' 事件，可用: ${widget.events.joinToString { it.name }}"
+        )
+        @Suppress("UNCHECKED_CAST")
+        widget.on(type as EventType<Any>) { payload -> dispatch(event, payload) }
     }
 
-    private fun dispatchMouse(event: String, e: MouseEvent) {
+    /** 载荷按类型交给脚本：鼠标、键盘事件包成事件对象（consume 写回载荷），无载荷不带参数，其余原样传 */
+    private fun dispatch(event: String, payload: Any) {
         val list = listeners[event]?.toList() ?: return
         if (list.isEmpty()) return
-        val obj = MouseEventObject(e, this)
-        list.forEach { ScriptRuntime.invokeListener(it, this, obj) }
-    }
-
-    private fun dispatchValue(event: String, value: String) {
-        val list = listeners[event]?.toList() ?: return
-        list.forEach { ScriptRuntime.invokeListener(it, this, value) }
+        val args: Array<Any?> = when (payload) {
+            is MouseEvent -> arrayOf(MouseEventObject(payload, this))
+            is KeyPressEvent -> arrayOf(KeyEventObject(payload))
+            is Unit -> emptyArray()
+            else -> arrayOf(payload)
+        }
+        list.forEach { ScriptRuntime.invokeListener(it, this, *args) }
     }
 
     // endregion
@@ -395,7 +386,7 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
                     self
                 }
                 method("click", 0) { self, _ ->
-                    self.widget.dispatchClick(MouseEvent(0, 0))
+                    self.widget.dispatchClick(MouseEvent(0, 0, target = self.widget))
                     Undefined.instance
                 }
                 method("focus", 0) { self, _ ->
@@ -506,8 +497,11 @@ internal class StyleHandle(private val widget: IWidget) : ScriptableObject() {
     }
 }
 
-/** 鼠标事件：坐标相对组件区域，拖动带 dx / dy；`consume()` 拦下后续处理（按钮的 action、原版界面的点击） */
-internal class MouseEventObject(private val event: MouseEvent, private val target: WidgetHandle) : ScriptableObject() {
+/**
+ * 鼠标事件：坐标相对 [currentTarget]（挂着处理器的组件）的区域，拖动带 dx / dy，滚轮带 scrollX / scrollY（向上为正）；
+ * `target` 是最初命中的组件（冒泡到父组件时与 currentTarget 不同）。`consume()` 拦下后续处理（冒泡、按钮的 action、原版的处理）
+ */
+internal class MouseEventObject(private val event: MouseEvent, private val currentTarget: WidgetHandle) : ScriptableObject() {
 
     override fun getClassName(): String = "MouseEvent"
 
@@ -517,8 +511,11 @@ internal class MouseEventObject(private val event: MouseEvent, private val targe
         "button" -> event.button
         "dx" -> event.deltaX
         "dy" -> event.deltaY
+        "scrollX" -> event.scrollX
+        "scrollY" -> event.scrollY
         "consumed" -> event.consumed
-        "target" -> target
+        "target" -> (event.target as? IWidget)?.let { WidgetHandle.of(it) } ?: currentTarget
+        "currentTarget" -> currentTarget
         "consume" -> CONSUME
         else -> super.get(name, start)
     }

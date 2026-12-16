@@ -11,7 +11,8 @@ import org.lantern.uix.widget.tabs.TabsWidgetImpl
 import org.lwjgl.glfw.GLFW
 
 /**
- * gui 界面的按键：先交给界面脚本的 `keydown`，没被 consume 再找写了这个 `key` 的按钮当作点击。
+ * gui 界面的按键：先交给界面脚本的 `keydown`，没被 consume 再找写了这个 `key` 的按钮当作点击；
+ * 松开时给界面脚本发 `keyup`（只发按下时交给了界面的键）。
  * 有输入框聚焦时不处理（数字、字母要打进输入框）。四份 GuiCanvas 在 keyPressed / keyReleased 里转发。
  */
 object GuiKeys {
@@ -25,6 +26,9 @@ object GuiKeys {
     /** 首次按下时被处理掉的键：重复事件也吞掉，不漏给原版 */
     private val consumedHeld = HashSet<Int>()
 
+    /** 按下时交给了界面（当时没有输入框在输入）的键：松开时给界面脚本发 keyup，keydown / keyup 成对 */
+    private val screenHeld = HashSet<Int>()
+
     private const val REPEAT_WINDOW_MS = 1000L
 
     /** 返回 true 表示这个键被界面处理掉了 */
@@ -34,6 +38,7 @@ object GuiKeys {
         if (last != null && now - last < REPEAT_WINDOW_MS) return keyCode in consumedHeld
         consumedHeld.remove(keyCode)
         if (FocusManager.focused != null) return false
+        screenHeld.add(keyCode)
         val consumed = ScriptRuntime.onGuiKey(screenId, root, keyCode, modifiers) ||
             clickButton(root, keyCode, modifiers) ||
             switchTab(root, keyCode, modifiers)
@@ -41,15 +46,17 @@ object GuiKeys {
         return consumed
     }
 
-    fun release(keyCode: Int) {
+    fun release(screenId: String, root: IWidget, keyCode: Int, modifiers: Int) {
         held.remove(keyCode)
         consumedHeld.remove(keyCode)
+        if (screenHeld.remove(keyCode)) ScriptRuntime.onGuiKeyUp(screenId, root, keyCode, modifiers)
     }
 
     /** 界面打开、关闭时清掉按住状态 */
     fun reset() {
         held.clear()
         consumedHeld.clear()
+        screenHeld.clear()
     }
 
     /**
@@ -77,7 +84,7 @@ object GuiKeys {
         val button = best ?: return false
         val rect = LayoutCache.findRect(button)
         // 与鼠标点击走同一条路：先跑脚本的 click 处理器，没被 consume 再执行 action
-        button.dispatchClick(MouseEvent(x = (rect?.width ?: 0) / 2, y = (rect?.height ?: 0) / 2))
+        button.dispatchClick(MouseEvent(x = (rect?.width ?: 0) / 2, y = (rect?.height ?: 0) / 2, target = button))
         return true
     }
 

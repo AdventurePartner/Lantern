@@ -5,9 +5,16 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import org.lantern.Lantern
 import org.lantern.internal.parser.UiParser
+import org.lantern.uix.event.EventDispatcher
+import org.lantern.uix.input.FocusManager
+import org.lantern.uix.layout.LayoutCache
+import org.lantern.uix.layout.WidgetGeometry
 import org.lantern.uix.style.Display
 import org.lantern.uix.style.StyleProperty
+import org.lantern.uix.widget.IWidget
+import org.lantern.uix.widget.input.InputWidgetImpl
 import org.lantern.uix.widget.tabs.TabWidgetImpl
+import org.lwjgl.glfw.GLFW
 import org.mozilla.javascript.RhinoException
 import org.mozilla.javascript.ScriptableObject
 
@@ -76,7 +83,81 @@ internal object ScriptSelfCheck {
         }
         check("ui api end to end") { apiRoundTrip() }
         check("tabs end to end") { tabsRoundTrip() }
+        check("events end to end") { eventsRoundTrip() }
         return results
+    }
+
+    /**
+     * 组件事件：没有的事件按控件类型报错（text 的报错只列基础事件）；从宿主侧真实分发——
+     * 子组件上按两下冒泡到父组件（target / currentTarget、双击）、滚轮 consume、悬停 enter 与 move（相对坐标）、
+     * 输入框 focus / keydown（consume 后不做默认处理）/ ESC 失焦
+     */
+    private fun eventsRoundTrip(): Boolean {
+        val script = """
+            var log = [];
+            try { ui.find('t').on('input', () => {}); log.push('accepted'); }
+            catch (e) { var m = String(e); log.push(m.indexOf('dblclick') >= 0 && m.indexOf('change') < 0 ? 'typed' : 'untyped'); }
+            var p = ui.find('p');
+            p.on('click', (e) => log.push('click:' + e.target.id + '/' + e.currentTarget.id));
+            p.on('dblclick', (e) => log.push('dbl:' + e.target.id));
+            p.on('wheel', (e) => { log.push('wheel:' + e.scrollY); e.consume(); });
+            var t = ui.find('t');
+            t.on('enter', (e) => log.push('enter:' + e.x + ',' + e.y));
+            t.on('move', (e) => log.push('move:' + e.x + ',' + e.y));
+            var i = ui.find('i');
+            i.on('focus', () => log.push('focus'));
+            i.on('blur', () => log.push('blur'));
+            i.on('keydown', (e) => { log.push('key:' + e.key); if (e.key === 'up') e.consume(); });
+            function result() { return log.join('|'); }
+        """.trimIndent()
+        val screen = JsonObject().apply {
+            addProperty("id", SCREEN_ID)
+            addProperty("screen-type", "hud")
+            add("root", JsonParser.parseString(
+                """{"type":"div","style":{"display":"flex"},"children":[
+                    {"type":"panel","id":"p","style":{"width":80,"height":40},"children":[
+                        {"type":"text","id":"t","text":"hi","style":{"x":10,"y":10}}]},
+                    {"type":"input","id":"i","style":{"width":60,"height":20}}]}"""
+            ))
+            add("scripts", JsonArray().apply {
+                add(JsonObject().apply {
+                    addProperty("name", "selfcheck-events.js")
+                    addProperty("source", script)
+                })
+            })
+        }
+        var root: IWidget? = null
+        try {
+            UiParser.parseScreens(JsonArray().apply { add(screen) }, null)
+            val runtime = ScriptRuntime.script(SCREEN_ID) ?: return false
+            root = runtime.root
+            LayoutCache.getOrCompute(runtime.root, 320, 240)
+            val text = WidgetHandle.findWidget(runtime.root, "t") ?: return false
+            val input = WidgetHandle.findWidget(runtime.root, "i") as? InputWidgetImpl ?: return false
+            val x = WidgetGeometry.absoluteX(text) + 1
+            val y = WidgetGeometry.absoluteY(text) + 1
+            EventDispatcher.pointerDown(runtime.root, x, y, 0)
+            EventDispatcher.pointerDown(runtime.root, x, y, 0)
+            val wheelConsumed = EventDispatcher.wheel(runtime.root, x, y, 0.0, 1.0)
+            EventDispatcher.updateHover(runtime.root, x, y)
+            EventDispatcher.updateHover(runtime.root, x + 1, y)
+            FocusManager.focus(input)
+            val upConsumed = FocusManager.handleKey(GLFW.GLFW_KEY_UP, 0)
+            FocusManager.handleKey(GLFW.GLFW_KEY_ESCAPE, 0)
+            val result = ScriptEngine.withContext(ScriptEngine.CALL_BUDGET_MS) { cx ->
+                val fn = ScriptableObject.getProperty(runtime.scope, "result") as org.mozilla.javascript.Function
+                fn.call(cx, runtime.scope, runtime.scope, emptyArray()).toString()
+            }
+            val actual = "$result|$wheelConsumed|$upConsumed|${FocusManager.focused == null}"
+            val expected = "typed|click:t/p|click:t/p|dbl:t|wheel:1|enter:1,1|move:2,1|focus|key:up|key:esc|blur|true|true|true"
+            if (actual != expected) Lantern.logger.warn("[Lantern/Script] selfcheck events: expected {} got {}", expected, actual)
+            return actual == expected
+        } finally {
+            // 自检的组件不能留在悬停表、焦点与双击记录里
+            root?.let { EventDispatcher.forget(it) }
+            FocusManager.blur()
+            UiParser.resetAll()
+        }
     }
 
     /**

@@ -10,7 +10,7 @@ import org.lantern.uix.backdrop.BackdropGlass
 import org.lantern.uix.canvas.GuiOptions
 import org.lantern.uix.enums.MountPoint
 import org.lantern.uix.event.EventDispatcher
-import org.lantern.uix.event.MouseEvent
+import org.lantern.uix.event.EventType
 import org.lantern.uix.input.FocusManager
 import org.lantern.uix.input.GuiKeys
 import org.lantern.uix.interaction.InventorySlotInteraction
@@ -54,12 +54,9 @@ class GuiCanvas(
 
     override fun getChildren(): List<IComponent> = listOf(rootWidget)
 
-    override fun onClick(handler: (MouseEvent) -> Unit) = delegate.onClick(handler)
-    override fun onMouseEnter(handler: (MouseEvent) -> Unit) = delegate.onMouseEnter(handler)
-    override fun onMouseLeave(handler: (MouseEvent) -> Unit) = delegate.onMouseLeave(handler)
-    override fun dispatchClick(event: MouseEvent) = delegate.dispatchClick(event)
-    override fun dispatchMouseEnter(event: MouseEvent) = delegate.dispatchMouseEnter(event)
-    override fun dispatchMouseLeave(event: MouseEvent) = delegate.dispatchMouseLeave(event)
+    override val events: List<EventType<*>> get() = delegate.events
+    override fun <E : Any> on(type: EventType<E>, handler: (E) -> Unit) = delegate.on(type, handler)
+    override fun <E : Any> emit(type: EventType<E>, event: E) = delegate.emit(type, event)
     // endregion
 
     /**
@@ -100,7 +97,7 @@ class GuiCanvas(
 
     override fun mouseClicked(mouseX: Double, mouseY: Double, button: Int): Boolean {
         if (button == 0) {
-            FocusManager.blur()
+            FocusManager.blurIfOutside(mouseX.toInt(), mouseY.toInt())
         }
         if (InventorySlotInteraction.mouseClicked(mouseX, mouseY, button, Screen.hasShiftDown(), isPickKey(button))) {
             return true
@@ -121,6 +118,11 @@ class GuiCanvas(
         return handled || released
     }
 
+    override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
+        if (EventDispatcher.wheel(this, mouseX.toInt(), mouseY.toInt(), scrollX, scrollY)) return true
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
+    }
+
     private fun isPickKey(button: Int): Boolean =
         Minecraft.getInstance().options.keyPickItem.matchesMouse(button)
 
@@ -130,14 +132,14 @@ class GuiCanvas(
     }
 
     override fun keyPressed(keyCode: Int, scanCode: Int, modifiers: Int): Boolean {
-        if (FocusManager.handleKey(keyCode)) return true
+        if (FocusManager.handleKey(keyCode, modifiers)) return true
         if (GuiKeys.press(screenId, rootWidget, keyCode, modifiers)) return true
         if (InventorySlotInteraction.keyPressed({ it.matches(keyCode, scanCode) }, Screen.hasControlDown())) return true
         return super.keyPressed(keyCode, scanCode, modifiers)
     }
 
     override fun keyReleased(keyCode: Int, scanCode: Int, modifiers: Int): Boolean {
-        GuiKeys.release(keyCode)
+        GuiKeys.release(screenId, rootWidget, keyCode, modifiers)
         return super.keyReleased(keyCode, scanCode, modifiers)
     }
 

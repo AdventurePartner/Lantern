@@ -11,51 +11,68 @@ import org.lantern.uix.widget.IWidget
 import org.lantern.uix.widget.slot.HotbarSelectionWidgetImpl
 import org.lwjgl.glfw.GLFW
 import java.util.Collections
+import java.util.IdentityHashMap
 
 /**
  * 鼠标命中：区域与渲染器一致（[WidgetGeometry.box]），不可见容器的子组件不画也不参与命中；
  * 兄弟组件按列表顺序绘制、后画的盖在上面，所以点击与查找从最后一个子组件开始。
  * 按下后被组件捕获的鼠标（拖动、resize 把手）只有一份，全局共用。
+ *
+ * 点击、双击、滚轮由深到浅送达（[bubble]）：没被消费就继续交给下面重叠的兄弟组件、再交给父组件，
+ * 每一层的坐标相对该层组件，[MouseEvent.target] 始终是最初命中的组件。
  */
 object EventDispatcher {
 
-    private val hoveredComponents: MutableSet<IComponent> =
-        Collections.newSetFromMap(java.util.IdentityHashMap())
+    /** 悬停中的组件 → 上次发 enter / move 时的屏幕坐标（[pack]），坐标变了才发 move */
+    private val hoveredComponents = IdentityHashMap<IComponent, Long>()
 
     // Reusable scratch set, swapped each frame to avoid per-frame allocation
     private val scratchSet: MutableSet<IComponent> =
-        Collections.newSetFromMap(java.util.IdentityHashMap())
+        Collections.newSetFromMap(IdentityHashMap())
+
+    /** 一次分发最初命中的组件：第一次送达时记下，之后冒泡到的组件沿用它 */
+    private class Origin {
+        var target: IComponent? = null
+    }
 
     /**
      * 分发点击并返回是否命中了可见控件且事件被消费。
      * overlay 依据该返回值决定是否拦截原版界面的鼠标事件。
      */
     fun dispatchClick(root: IComponent, mouseX: Int, mouseY: Int, button: Int = 0): Boolean =
-        dispatchClickRecursive(root, mouseX, mouseY, button)
+        bubble(root, mouseX, mouseY, Origin()) { component, x, y, target ->
+            MouseEvent(x, y, button, target = target).also { component.dispatchClick(it) }
+        }
 
-    private fun dispatchClickRecursive(
+    /** 滚轮（屏幕坐标），冒泡同点击；返回是否被消费（调用方据此拦下原版的滚动）。 */
+    fun wheel(root: IComponent, mouseX: Int, mouseY: Int, scrollX: Double, scrollY: Double): Boolean =
+        bubble(root, mouseX, mouseY, Origin()) { component, x, y, target ->
+            MouseEvent(x, y, target = target, scrollX = scrollX, scrollY = scrollY).also { component.dispatchWheel(it) }
+        }
+
+    /**
+     * 子组件优先（上层优先），命中的组件经 [deliver] 收到事件（组件本地坐标 + 最初命中的组件），
+     * 没被消费就往下、往外继续。返回是否有组件消费了事件。
+     */
+    private fun bubble(
         component: IComponent,
-        mouseX: Int,
-        mouseY: Int,
-        button: Int
+        localX: Int,
+        localY: Int,
+        origin: Origin,
+        deliver: (IComponent, Int, Int, IComponent) -> MouseEvent
     ): Boolean {
-        if (isClippedOut(component, mouseX, mouseY) || !isVisible(component)) return false
+        if (isClippedOut(component, localX, localY) || !isVisible(component)) return false
         val rect = findRect(component)
         val cx = rect?.x ?: styleX(component)
         val cy = rect?.y ?: styleY(component)
 
-        // Children first (depth-first, topmost child first)
         for (child in childrenTopFirst(component)) {
-            if (dispatchClickRecursive(child, mouseX - cx, mouseY - cy, button)) {
-                return true
-            }
+            if (bubble(child, localX - cx, localY - cy, origin, deliver)) return true
         }
 
-        // Hit test on current component
-        if (rect == null || !contains(rect, mouseX, mouseY)) return false
-        val event = MouseEvent(mouseX - rect.x, mouseY - rect.y, button)
-        component.dispatchClick(event)
-        return event.consumed
+        if (rect == null || !contains(rect, localX, localY)) return false
+        val target = origin.target ?: component.also { origin.target = it }
+        return deliver(component, localX - rect.x, localY - rect.y, target).consumed
     }
 
     /**
@@ -85,14 +102,42 @@ object EventDispatcher {
 
     private var capture: Capture? = null
 
+    /** 上一次按下最初命中的组件，判断双击用 */
+    private class Press(val target: IComponent, val button: Int, val time: Long)
+
+    private var lastPress: Press? = null
+
+    /** 与原版容器界面的双击间隔一致 */
+    private const val DOUBLE_CLICK_MS = 250L
+
     /**
      * 按下（屏幕坐标）：命中顺序同点击（子组件优先、上层优先），每个组件先判断自己右下角的 resize 把手（把手画在子组件之上）。
      * 把手或 onPointerDown 处理器消费了事件就捕获鼠标，之后的拖动与松开都发给它；
-     * 没被把手接走时照常分发 onClick（按钮、输入框沿用按下即触发）。返回是否有组件消费了事件。
+     * 没被把手接走时照常分发 click（按钮、输入框沿用按下即触发）。
+     * 与上一次按下命中同一个组件、同一个键且间隔不超过 [DOUBLE_CLICK_MS] 时，再沿同样的路径分发 dblclick。
+     * 返回是否有组件消费了事件。
      */
     fun pointerDown(root: IComponent, mouseX: Int, mouseY: Int, button: Int = 0): Boolean {
         cancelCapture()
-        return pointerDownRecursive(root, mouseX, mouseY, mouseX, mouseY, button)
+        val origin = Origin()
+        val consumed = pointerDownRecursive(root, mouseX, mouseY, mouseX, mouseY, button, origin)
+        val target = origin.target
+        if (target == null) {
+            lastPress = null
+            return consumed
+        }
+        val now = System.currentTimeMillis()
+        val previous = lastPress
+        if (previous == null || previous.target !== target || previous.button != button || now - previous.time > DOUBLE_CLICK_MS) {
+            lastPress = Press(target, button, now)
+            return consumed
+        }
+        // 第三次按下不再算双击
+        lastPress = null
+        val double = bubble(root, mouseX, mouseY, Origin()) { component, x, y, hit ->
+            MouseEvent(x, y, button, target = hit).also { component.dispatchDoubleClick(it) }
+        }
+        return consumed || double
     }
 
     private fun pointerDownRecursive(
@@ -101,7 +146,8 @@ object EventDispatcher {
         localY: Int,
         mouseX: Int,
         mouseY: Int,
-        button: Int
+        button: Int,
+        origin: Origin
     ): Boolean {
         if (isClippedOut(component, localX, localY) || !isVisible(component)) return false
         val rect = findRect(component)
@@ -115,18 +161,17 @@ object EventDispatcher {
         val cy = rect?.y ?: styleY(component)
 
         for (child in childrenTopFirst(component)) {
-            if (pointerDownRecursive(child, localX - cx, localY - cy, mouseX, mouseY, button)) {
+            if (pointerDownRecursive(child, localX - cx, localY - cy, mouseX, mouseY, button, origin)) {
                 return true
             }
         }
 
         if (rect == null || !contains(rect, localX, localY)) return false
-        val down = MouseEvent(localX - rect.x, localY - rect.y, button)
-        if (component is IWidget) {
-            component.dispatchPointerDown(down)
-            if (down.consumed) capture = Capture(component, button, mouseX, mouseY, null)
-        }
-        val click = MouseEvent(localX - rect.x, localY - rect.y, button)
+        val target = origin.target ?: component.also { origin.target = it }
+        val down = MouseEvent(localX - rect.x, localY - rect.y, button, target = target)
+        component.dispatchPointerDown(down)
+        if (down.consumed && component is IWidget) capture = Capture(component, button, mouseX, mouseY, null)
+        val click = MouseEvent(localX - rect.x, localY - rect.y, button, target = target)
         component.dispatchClick(click)
         return down.consumed || click.consumed
     }
@@ -169,19 +214,20 @@ object EventDispatcher {
         return true
     }
 
-    /** 界面关闭、断线、重新下发界面时结束捕获，按最后的位置补发 onPointerUp。 */
+    /** 界面关闭、断线、重新下发界面时结束捕获，按最后的位置补发 pointerup。 */
     fun cancelCapture() {
         val current = capture ?: return
         pointerUp(current.lastX, current.lastY, current.button)
     }
 
     /**
-     * [subtree] 被移出组件树（扩展代码删组件）：捕获在它里面就结束捕获，悬停集合里的成员直接丢掉、不补发 leave，
+     * [subtree] 被移出组件树（扩展代码删组件）：捕获在它里面就结束捕获，悬停表里的成员直接丢掉、不补发 leave，
      * 免得已经不在树上的组件还收到拖动与离开事件。
      */
     fun forget(subtree: IWidget) {
         capture?.let { if (isWithin(it.widget, subtree)) cancelCapture() }
-        hoveredComponents.removeIf { it is IWidget && isWithin(it, subtree) }
+        hoveredComponents.keys.removeIf { it is IWidget && isWithin(it, subtree) }
+        lastPress?.let { if (it.target is IWidget && isWithin(it.target, subtree)) lastPress = null }
     }
 
     private fun isWithin(widget: IWidget, ancestor: IWidget): Boolean {
@@ -205,7 +251,8 @@ object EventDispatcher {
             mouseY - WidgetGeometry.absoluteY(widget),
             button,
             deltaX = deltaX,
-            deltaY = deltaY
+            deltaY = deltaY,
+            target = widget
         )
 
     /** 读窗口当前的按键状态：有界面打开时原版不更新 MouseHandler 的按下标记，不能用它判断。 */
@@ -217,24 +264,43 @@ object EventDispatcher {
 
     // endregion
 
+    // region 悬停
+
     fun updateHover(root: IComponent, mouseX: Int, mouseY: Int) = updateHover(listOf(root), mouseX, mouseY)
 
-    /** 同一帧的多个根节点（多个 overlay、多个 HUD）一起算，逐个调用时会互相触发 leave。 */
+    /**
+     * 同一帧的多个根节点（多个 overlay、多个 HUD）一起算，逐个调用时会互相触发 leave。
+     * 鼠标下的每个组件（含祖先）各自收到 enter / leave；仍在悬停中且鼠标动了的收到 move。坐标都相对组件。
+     */
     fun updateHover(roots: List<IComponent>, mouseX: Int, mouseY: Int) {
         scratchSet.clear()
         roots.forEach { collectHovered(it, mouseX, mouseY, scratchSet) }
 
-        // Components that were hovered but no longer are -> leave
-        // 先结算再分发：enter/leave 处理器里可能删组件（[forget] 会改悬停集合）
-        val left = hoveredComponents.filter { it !in scratchSet }
+        // 先结算再分发：enter / leave / move 处理器里可能删组件（[forget] 会改悬停表）
+        val position = pack(mouseX, mouseY)
+        val left = hoveredComponents.keys.filter { it !in scratchSet }
         left.forEach { hoveredComponents.remove(it) }
-        val entered = scratchSet.filter { it !in hoveredComponents }
-        hoveredComponents.addAll(entered)
+        val entered = ArrayList<IComponent>()
+        val moved = ArrayList<IComponent>()
+        for (component in scratchSet) {
+            when (hoveredComponents.put(component, position)) {
+                null -> entered.add(component)
+                position -> {}
+                else -> moved.add(component)
+            }
+        }
 
-        left.forEach { it.dispatchMouseLeave(MouseEvent(mouseX, mouseY)) }
-        // Components that are now hovered but weren't before -> enter
-        entered.forEach { it.dispatchMouseEnter(MouseEvent(mouseX, mouseY)) }
+        left.forEach { it.dispatchMouseLeave(hoverEvent(it, mouseX, mouseY)) }
+        entered.forEach { it.dispatchMouseEnter(hoverEvent(it, mouseX, mouseY)) }
+        moved.forEach { it.dispatchMouseMove(hoverEvent(it, mouseX, mouseY)) }
     }
+
+    private fun hoverEvent(component: IComponent, mouseX: Int, mouseY: Int): MouseEvent {
+        val widget = component as? IWidget ?: return MouseEvent(mouseX, mouseY, target = component)
+        return MouseEvent(mouseX - WidgetGeometry.absoluteX(widget), mouseY - WidgetGeometry.absoluteY(widget), target = widget)
+    }
+
+    private fun pack(x: Int, y: Int): Long = (x.toLong() shl 32) or (y.toLong() and 0xFFFFFFFFL)
 
     private fun collectHovered(
         component: IComponent,
@@ -257,6 +323,8 @@ object EventDispatcher {
             result.add(component)
         }
     }
+
+    // endregion
 
     /**
      * 组件区域，也是子组件的坐标原点；hotbar-selection 画在选中槽位上而不在自己的区域里，不参与命中。

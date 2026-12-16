@@ -1,5 +1,7 @@
 package org.lantern.uix.widget.tabs
 
+import org.lantern.uix.event.EventType
+import org.lantern.uix.event.UiEvents
 import org.lantern.uix.layout.LayoutCache
 import org.lantern.uix.layout.LayoutOverrides
 import org.lantern.uix.style.StyleProperty
@@ -25,7 +27,8 @@ class TabsWidgetImpl : PanelWidgetImpl("tabs") {
     var selectedTab: TabWidgetImpl? = null
         private set
 
-    private val changeHandlers = mutableListOf<(String) -> Unit>()
+    override val events: List<EventType<*>>
+        get() = EVENTS
 
     init {
         list.parent = this
@@ -81,10 +84,7 @@ class TabsWidgetImpl : PanelWidgetImpl("tabs") {
         selectedTab = tab
         // 面板换了、标签头状态样式也换了
         LayoutCache.relayout(LayoutOverrides.rootOf(this))
-        if (byUser) {
-            val key = keyOf(tab)
-            changeHandlers.toList().forEach { it(key) }
-        }
+        if (byUser) emit(CHANGE, keyOf(tab))
         return true
     }
 
@@ -112,10 +112,6 @@ class TabsWidgetImpl : PanelWidgetImpl("tabs") {
         return select(target, byUser = true)
     }
 
-    fun onChange(handler: (String) -> Unit) {
-        changeHandlers.add(handler)
-    }
-
     private fun restyle() {
         style = TabStyles.layer(TabStyles.TABS, rule.withoutBlocks())
         // tabs 横排（row）时标签栏竖在侧边
@@ -135,5 +131,10 @@ class TabsWidgetImpl : PanelWidgetImpl("tabs") {
     companion object {
         /** gui 里方向键切换的对象：最近一次被点过（或用方向键切过）的 tabs */
         internal var lastUsed: WeakReference<TabsWidgetImpl>? = null
+
+        /** 玩家切换了选中的 tab（点标签头、方向键；脚本写 `selected` 不触发），载荷是新 tab 的键 */
+        val CHANGE = EventType<String>("change")
+
+        private val EVENTS: List<EventType<*>> = UiEvents.BASE + CHANGE
     }
 }
