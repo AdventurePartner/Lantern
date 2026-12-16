@@ -16,6 +16,7 @@
 * [选项卡](ui/tabs.md)
 * [背包格子与快捷栏](ui/slots.md)
 * [状态控件](ui/status-widgets.md)
+* [纸娃娃](ui/entity.md)
 * [样式写法](ui/styling.md)
 * [界面脚本](ui/scripting.md)
 

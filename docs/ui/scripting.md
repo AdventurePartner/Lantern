@@ -89,6 +89,7 @@ ui.find('plus').on('click', () => {
 | `hovered`、`focused` | 鼠标是否停在上面、输入框是否正在输入（只读） |
 | `selected` | tabs：选中的 tab 的 `id`，可写；tab：是否选中（只读）。见[选项卡](tabs.md#脚本) |
 | `disabled`、`header` | tab 是否禁用（可写）、tab 的标签头 |
+| `entity`、`rotate`、`yaw`、`pitch`、`scale`、`present` | 纸娃娃画谁、朝向、角度、放大倍数（可写）与有没有能画的生物（只读），见[纸娃娃](entity.md#脚本) |
 
 样式按名字读写，`font-size` 和 `fontSize` 两种写法都行：
 

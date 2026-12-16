@@ -376,3 +376,4 @@ root:
 | `vanilla` | 把原版 HUD 元素摆到节点位置 | [覆盖原版 HUD](vanilla-hud.md#摆放原版元素-type-vanilla) |
 | `icon-bar` | 心 / 鸡腿式图标行 | [状态控件](status-widgets.md#图标条-icon-bar) |
 | `progress-bar` | 按比例裁切的进度条 | [状态控件](status-widgets.md#进度条-progress-bar) |
+| `entity` | 纸娃娃：画玩家自己、准星目标或指定 UUID 的生物，可跟随鼠标或拖动旋转 | [纸娃娃](entity.md) |
