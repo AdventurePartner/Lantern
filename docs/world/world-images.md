@@ -199,8 +199,8 @@ damage:
 
 ## 图片模板（images）
 
-`images` 段登记模板，供 `/lantern image spawn` 调试命令（以及后续的联动入口）
-按名字引用。条目写法：
+`images` 段登记模板，供 `/lantern image spawn` 调试命令，以及下面「挂在实体上」的
+命令、MythicMobs 机制和插件接口按名字引用。条目写法：
 
 ```yml
 images:
@@ -231,13 +231,122 @@ images:
 | `offset` | 相对绑定点的基础偏移 `[x, y, z]` |
 | `rot` | 固定朝向 `[yaw, pitch]`（度），只对 `facing: fixed` 生效，语义与实体 yaw/pitch 相同 |
 | `facing` | `billboard`（每帧面向观察者，默认）或 `fixed`（固定朝向，配 `rot`） |
+| `anchor` | 跟着实体时 `offset` 从哪儿算起：`feet`（脚底，默认）、`head`（头顶）、`eyes`（眼睛高度）。`head` / `eyes` 每帧按实体当前的高度取，蹲下、游泳、体型缩放、自定义模型改过的碰撞箱都会跟着变 |
+| `follow-yaw` | `true` 时跟着实体转身：`offset` 的 x/z 按实体身体朝向算（x 往右、z 往前），`facing: fixed` 的朝向也叠加实体的 yaw。默认 `false` |
+| `view-distance` | 离镜头超过多少格就不画，`0`（默认）不限。头顶称号建议填 `64`，和原版名字一样 |
 | `first-person` | 绑定目标是自己时，第一人称视角下是否显示，默认 `true` |
-| `see-through` | `true` 时穿墙可见（与名牌穿墙同一渲染方式），默认 `false` |
+| `see-through` | `true` 时穿墙可见（与名牌穿墙同一渲染方式），默认 `false`。跟着的实体蹲下时不穿墙，和原版名字一样 |
+
+跟着实体的图片按原版名字的规则隐藏：实体对你隐身时不画，按 F1 隐藏界面时不画。
 
 贴图资产的到达方式与外观、方块模型一致：放进客户端加密资源包或
 `resourcepacks/LanternPackLocal/` 本地包的 `assets/lantern/` 下；
 `http(s)://` 直链由客户端异步下载（下载完成前短暂显示缺失贴图，之后自动换上）。
 资源包里文件名以 `.gif` 结尾的贴图和 http(s) 直链的 GIF 都会逐帧播放。
+
+## 挂在实体上（头顶称号）
+
+把一个模板挂到玩家或怪物身上，它就一直跟着走，直到撤下：适合做头顶称号、
+公会名、怪物的血量文字。一只实体可以挂好几个，每个占一个「槽位」（名字自己起，
+比如 `title`、`guild`），同一个槽位再挂一次就是替换。
+
+先在 `images` 里写一个模板：
+
+```yml
+images:
+  vip_title:
+    type: text
+    text: "§6[VIP] §fLv.%player_level%"
+    size: 0.25
+    anchor: head
+    offset: [0, 0.75, 0]
+    view-distance: 64
+    first-person: false
+```
+
+`anchor: head` 加 `offset` 往上 0.75 格，正好落在原版名字上方；不显示原版名字的
+实体可以把 `offset` 调小。想用图片当称号，可以写 `type: texture` 的贴图模板，
+也可以把 `characters.yml` 登记的图标字符写进文字里。
+
+### 变量：静态与动态
+
+文字里的 `%键%` 会换成这只实体身上名叫「键」的变量。变量单独下发，改变量
+不需要重新挂图片，称号自带的循环动画也不会因此重播：
+
+- **静态**：挂上之后设一次值就不再管。目标是玩家、服务器装了 PlaceholderAPI 时，
+  挂上那一刻文字里还没有值的 `%键%` 会按 PlaceholderAPI 解析一次，所以
+  `%player_level%` 这类 PAPI 变量不用另外设置
+- **动态**：数值变了就再设一次（插件里调用接口、定时执行命令、MythicMobs 的触发器），
+  只有真变了的变量才会下发
+
+还没设过的 `%键%` 原样显示，方便看出漏设了哪个变量；`50%` 这种带空格或
+单个 `%` 的正文不会被当成变量。变量名不能带空格和 `%`。
+
+### 命令
+
+| 命令 | 作用 |
+|---|---|
+| `/lantern image attach <玩家\|UUID> <槽位> <模板> [文字]` | 挂上（或替换）一个槽位；写了文字就覆盖模板的 `text` |
+| `/lantern image detach <玩家\|UUID> [槽位]` | 撤下一个槽位，不写槽位撤下全部；离线玩家可以用 UUID |
+| `/lantern image var <玩家\|UUID> <键> [值]` | 设置变量，不写值就删除。目标是玩家时，值里的 PAPI 变量会按这名玩家解析 |
+| `/lantern image info <玩家\|UUID>` | 查看实体身上挂了什么、有哪些变量、同步给了几名玩家 |
+
+怪物要写 UUID。权限同 `/lantern image`（`lantern.image`，默认 OP）。比如由别的插件
+每 10 秒执行一次 `lantern image var Steve level %player_level%`，等级称号就会自动刷新。
+
+### MythicMobs
+
+```yml
+Skills:
+- lanternimage{slot=title;template=boss_title} @Self ~onSpawn
+- lanternimagevar{key=hp;value="<caster.hp>"} @Self ~onDamaged
+```
+
+参数见 [MythicMobs 机制](../integrations/mythic-mechanics.md)。
+
+### 插件接口
+
+称号、公会插件可以直接调用 `org.lantern.api.LanternWorldImages`（依赖写法同上面的
+「属性插件接入」，在任何线程调用都可以）：
+
+```java
+import org.lantern.api.LanternWorldImages;
+
+// 挂上：模板不存在时返回 false
+LanternWorldImages.attach(player, "title", "vip_title");
+// 覆盖模板的字段：text、color、texture、scale、offset（列表）、animation……
+LanternWorldImages.attach(player, "guild", "guild_tag", Map.of("text", "[晨星] %guild_rank%"));
+
+// 更新变量：调一次是静态，变了再调就是动态
+LanternWorldImages.setVariable(player, "guild_rank", "会长");
+LanternWorldImages.setVariables(boss, Map.of("hp", "1520", "phase", "二阶段"));
+String rank = LanternWorldImages.getVariable(player, "guild_rank");
+LanternWorldImages.setVariable(player, "guild_rank", null);   // null = 删除
+
+LanternWorldImages.detach(player, "guild");
+LanternWorldImages.detachAll(boss);
+```
+
+| 方法 | 作用 |
+|---|---|
+| `attach(实体, 槽位, 模板[, 覆盖项])` | 挂上或替换一个槽位，模板不存在返回 `false` |
+| `detach(实体, 槽位)` / `detachAll(实体)` | 撤下一个 / 全部槽位（变量保留，再挂上照样生效） |
+| `slots(实体)` | 已挂的槽位名 |
+| `setVariable(实体, 键, 值)` / `setVariables(实体, 键值表)` | 更新变量，值为 `null` 删除 |
+| `getVariable(实体, 键)` / `getVariables(实体)` | 取变量当前值 |
+| `hasTemplate(模板)` | 模板有没有登记，启动时自检用 |
+
+写操作在非主线程调用时会转到主线程执行，所以刚调完 `setVariable` 立刻在别的线程
+`getVariable` 可能还是旧值。
+
+### 谁能看见、什么时候撤下
+
+- 挂上时发给实体周围的玩家（范围同 `config.yml` 的 `animation-broadcast-radius`，
+  默认 96 格），之后走进范围的玩家和新进服的玩家会自动补发
+- 怪物等非玩家实体死亡或消失后自动撤下
+- 玩家身上的挂载在死亡、换世界、退出服务器后都还在；服务器重启后全部清空，
+  长期称号请由称号插件在玩家进服时挂上
+- `/lantern reload` 后，挂着的图片立刻换成新模板的样子；模板被删掉的挂载会被撤下
 
 ## 自定义动画（animations）
 
@@ -265,7 +374,7 @@ animations:
 | 设置名 | 怎么填 |
 |---|---|
 | `duration` | 时长，单位 tick（1 秒 = 20 tick），最小 1 |
-| `loop` | `true` 时循环播放，实例必须带 `age` 定寿命（loop 且缺 age 的实例会被客户端拒收）；默认 `false`，播完实例即消失 |
+| `loop` | `true` 时循环播放：钉在固定坐标的实例必须带 `age` 定寿命（缺 age 会被客户端拒收），挂在实体上的会一直播到撤下；默认 `false`，播完实例即消失 |
 | `tracks` | 轨道表，每条是一个关键帧列表 |
 
 | 轨道名 | 控制什么 |
@@ -303,6 +412,8 @@ animations:
 | `/lantern image spawn <模板名>` | 按 `images` 段的模板生成，3 秒后消失 |
 | `/lantern image damage [样式] [数值]` | 在视线前方 2.5 格预览伤害数字样式，样式默认 `normal`，数值默认 123 |
 | `/lantern image clear` | 清空自己客户端上的全部世界图片 |
+
+挂到实体上的 `attach` / `detach` / `var` / `info` 见上面「挂在实体上」。
 
 验收新配置的推荐顺序：先 `/lantern image text 测试 1.0` 确认渲染与朝向，
 再放开 `animations` 里的示例动画用 `damage.animation` 引用，

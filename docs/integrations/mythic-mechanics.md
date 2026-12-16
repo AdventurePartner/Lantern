@@ -1,13 +1,13 @@
 # Lantern MythicMobs 机制指南
 
-> Lantern 向 MythicMobs 注册的自定义机制：`lanternaction`（播动作）、`lanternanim`（播剪辑）、`lanternparam`（动画参数）、`lanterntrigger`（动画触发器）、`lanterncam`（相机演出）、`lanternlock`（输入锁）、`lanternbind`（载体绑定）。
+> Lantern 向 MythicMobs 注册的自定义机制：`lanternaction`（播动作）、`lanternanim`（播剪辑）、`lanternparam`（动画参数）、`lanterntrigger`（动画触发器）、`lanterncam`（相机演出）、`lanternlock`（输入锁）、`lanternbind`（载体绑定）、`lanternimage`（挂世界图片）、`lanternimagevar`（实体变量）。
 > 前置：服务端安装 MythicMobs 5.x（softdepend，未安装时插件正常加载、机制不可用）。启动日志出现
-> `MythicMobs integration enabled (mechanics: lanternaction / laction, lanternanim / lanim, lanternparam / lparam, lanterntrigger / ltrigger, lanterncam, lanternlock / llock, lanternbind / lbind)` 即注册成功。
+> `MythicMobs integration enabled (mechanics: lanternaction / laction, lanternanim / lanim, lanternparam / lparam, lanterntrigger / ltrigger, lanterncam, lanternlock / llock, lanternbind / lbind, lanternimage / limage, lanternimagevar / limagevar)` 即注册成功。
 
 通用约定：
 
 - 全部机制都是**目标实体机制**（ITargetedEntitySkill），目标由 MythicMobs targeter 决定——`@Self`、`@Trigger`、`@PlayersInRadius{r=10}`、`@NearestPlayer{r=20}` 等全部可用；
-- 动画四个机制与 `lanternbind` 作用于**任意实体**（玩家看整替外观的动画图，生物按 entityModels.yml 的 `name` 匹配）；`lanterncam`/`lanternlock` 仅对**玩家**生效（非玩家目标自动跳过该目标）；
+- 动画四个机制、`lanternbind` 与两个世界图片机制作用于**任意实体**（玩家看整替外观的动画图，生物按 entityModels.yml 的 `name` 匹配）；`lanterncam`/`lanternlock` 仅对**玩家**生效（非玩家目标自动跳过该目标）；
 - 技能可能在异步线程执行，机制内部已调度回主线程；
 - 参数写法 `参数=值`，别名见各表；未写的参数用默认值。
 
@@ -244,6 +244,41 @@ skills:
 在 targeter 落空时会把字面量原样发出去，绑定静默失效。
 
 完整说明见[载体绑定与输入锁](../interaction/bind-and-input-lock.md)。
+
+---
+
+## 3.7 lanternimage（挂世界图片，别名 limage）
+
+把 `worldImages.yml` 的图片模板挂在目标身上，做怪物头顶称号、血量文字。图片一直跟着
+实体走，怪物死亡或消失后自动撤下。
+
+```yaml
+骷髅王:
+  Type: WITHER_SKELETON
+  Skills:
+  - lanternimage{slot=title;template=boss_title;text="§c<caster.name> §f%hp%"} @Self ~onSpawn
+  - lanternimagevar{key=hp;value="<caster.hp>"} @Self ~onSpawn
+  - lanternimagevar{key=hp;value="<caster.hp>"} @Self ~onDamaged
+```
+
+| 参数 | 别名 | 默认 | 说明 |
+|---|---|---|---|
+| `slot` | `s` | title | 槽位名；同一槽位再挂一次就是替换 |
+| `template` | `t` | — | `images` 里的模板名，`remove=true` 时不用写 |
+| `text` | — | 模板的 text | 覆盖模板的文字，支持 MM 占位符；文字里的 `%键%` 取实体变量 |
+| `remove` | — | false | `true` = 撤下这个槽位 |
+
+## 3.8 lanternimagevar（实体变量，别名 limagevar）
+
+设置目标身上的变量，挂在它身上的图片文字里的 `%键%` 会换成这个值。只改变量不重发图片，
+配合 `~onDamaged`、`~onTimer` 等触发器就是动态刷新。
+
+| 参数 | 别名 | 默认 | 说明 |
+|---|---|---|---|
+| `key` | `k` | — | 变量名，不能带空格和 `%` |
+| `value` | `v` | 空 | 变量值，支持 MM 占位符；空值 = 删除该变量。目标是玩家时，值里的 PlaceholderAPI 变量也按该玩家解析 |
+
+模板写法、变量规则与命令见[世界图片 · 挂在实体上](../world/world-images.md#挂在实体上头顶称号)。
 
 ---
 

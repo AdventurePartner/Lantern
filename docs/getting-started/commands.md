@@ -92,5 +92,10 @@
 | `/lantern image spawn <模板名>` | 按 `worldImages.yml` 的模板生成，3 秒后消失 |
 | `/lantern image damage [样式] [数值]` | 在视线前方预览伤害数字样式（`damage.styles`） |
 | `/lantern image clear` | 清空自己客户端上的全部世界图片 |
+| `/lantern image attach <玩家\|UUID> <槽位> <模板> [文字]` | 把模板图片挂在实体身上（头顶称号），周围玩家都看得到 |
+| `/lantern image detach <玩家\|UUID> [槽位]` | 撤下一个槽位，不写槽位撤下全部 |
+| `/lantern image var <玩家\|UUID> <键> [值]` | 设置实体变量（文字里的 `%键%`），不写值删除 |
+| `/lantern image info <玩家\|UUID>` | 查看实体身上的挂载与变量 |
 
-生成类子命令只发给执行者本人，不影响其他玩家。详见[世界图片](../world/world-images.md)。
+`text` / `texture` / `spawn` / `damage` / `clear` 只发给执行者本人，不影响其他玩家；
+`attach` 等挂载命令是给所有人看的。详见[世界图片](../world/world-images.md)。
