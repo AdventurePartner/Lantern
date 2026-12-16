@@ -45,6 +45,8 @@ object NetworkHandler {
     /** lantern:main 的 opcode：22 世界图片配置 / 23 世界图片实例指令（与客户端分发表对齐） */
     private const val WORLD_IMAGES_PACKET_ID = 22
     private const val WORLD_IMAGE_COMMAND_PACKET_ID = 23
+    /** 31 实体变量（世界图片文字里 %键% 的取值） */
+    private const val WORLD_IMAGE_VARIABLES_PACKET_ID = 31
     /** 24 界面脚本消息（服务端 → 脚本 server.on） */
     private const val UI_SCRIPT_MESSAGE_PACKET_ID = 24
     private val chunkMessageIds = AtomicInteger()
@@ -123,6 +125,8 @@ object NetworkHandler {
         sendBlockPositions(player)
         // 登录补发：绑定按宿主位置做半径广播，中途进服的玩家没收到过任何一条
         org.lantern.bind.BindRegistry.syncTo(player)
+        // 挂在实体上的世界图片（头顶称号）同理；客户端会把早于模板表到达的实例暂存到模板表到了再解析
+        org.lantern.worldimage.AttachedImages.syncTo(player)
         // 视野内实体的服务端动画参数
         org.lantern.animation.ParamService.syncTo(player)
 
@@ -148,6 +152,31 @@ object NetworkHandler {
     fun sendWorldImageCommand(players: Collection<Player>, action: com.google.gson.JsonObject) {
         if (players.isEmpty()) return
         val bytes = serializePacket(WORLD_IMAGE_COMMAND_PACKET_ID, action)
+        players.forEach { sendSerializedPacket(it, bytes) }
+    }
+
+    /**
+     * packetId 31：实体变量（挂在该实体上的世界图片文字里 %键% 的取值）。
+     * reset = 先清空客户端上这个实体的整张表再写 values，用于全量补发与实体消失
+     */
+    fun sendWorldImageVariables(
+        players: Collection<Player>,
+        entityUuid: UUID,
+        values: Map<String, String>,
+        clear: Collection<String> = emptyList(),
+        reset: Boolean = false
+    ) {
+        if (players.isEmpty()) return
+        val packet = JsonObject()
+        packet.addProperty("uuid", entityUuid.toString())
+        val valuesObj = JsonObject()
+        values.forEach { (key, value) -> valuesObj.addProperty(key, value) }
+        packet.add("values", valuesObj)
+        val array = JsonArray()
+        clear.forEach { array.add(it) }
+        packet.add("clear", array)
+        packet.addProperty("reset", reset)
+        val bytes = serializePacket(WORLD_IMAGE_VARIABLES_PACKET_ID, packet)
         players.forEach { sendSerializedPacket(it, bytes) }
     }
 

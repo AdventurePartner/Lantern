@@ -1,7 +1,7 @@
 # 世界图片：在世界空间绘制贴图面片或文字（跟随玩家/实体/固定坐标，
 # 支持朝向、缩放、第一人称可见性与关键帧动画）。
 #
-# images      图片模板：/lantern image spawn 与其他插件按名字引用
+# images      图片模板：/lantern image spawn、/lantern image attach、MM 的 lanternimage 与其他插件按名字引用
 # animations  服主自定义动画：同名覆盖内置（damage_pop / float_up / drop_spin）
 # damage      伤害数值弹出（零配置可用；属性插件经 LanternDamageNumbers 接口按 styles 显示暴击、回血等）
 
@@ -14,8 +14,21 @@ images:
   #   facing: billboard             # billboard=始终面向观察者 | fixed=固定朝向（配 rot）
   #   rot: [0, 0]                   # facing=fixed 时的 yaw/pitch（度），实体 yaw 同语义
   #   offset: [0, 2.0, 0]           # 相对绑定点的基础偏移
+  #   anchor: feet                  # 挂在实体上时偏移的起点：feet=脚底 | head=头顶 | eyes=眼睛
+  #   follow-yaw: false             # true=偏移与 fixed 朝向跟着实体身体转（x 右、z 前）
+  #   view-distance: 0              # 离镜头超过多少格不画，0=不限
   #   first-person: true            # 绑定自己时第一人称是否显示
-  #   see-through: false            # true=穿墙可见（名牌同款）
+  #   see-through: false            # true=穿墙可见（名牌同款；挂着的实体蹲下时不穿墙）
+  #
+  # 头顶称号示例（用 /lantern image attach、MM 的 lanternimage 或 LanternWorldImages 接口挂到实体上）：
+  # vip_title:
+  #   type: text
+  #   text: "§6[VIP] §fLv.%player_level%"   # %键% 取所挂实体的变量；玩家挂上时没设过的键按 PAPI 解析一次
+  #   size: 0.25                    # 字高（格）
+  #   anchor: head                  # 头顶：蹲下、游泳、体型缩放都会跟着变
+  #   offset: [0, 0.75, 0]          # 从头顶再往上，留出原版名字的位置
+  #   view-distance: 64             # 与原版名牌一样 64 格外不画
+  #   first-person: false           # 自己第一人称时不显示
 animations:
   # 自定义动画示例：轨道 offset-x/y/z、scale、alpha、rot-yaw、rot-pitch；
   # 每条轨道是关键帧列表，t=tick，v=数值，ease 写在目标帧（linear|in|out|in_out）：

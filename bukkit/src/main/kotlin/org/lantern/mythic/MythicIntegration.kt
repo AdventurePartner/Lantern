@@ -27,7 +27,8 @@ object MythicIntegration {
 
     fun register(plugin: LanternPlugin) {
         val names = listOf(
-            "lanternaction", "lanternanim", "lanternparam", "lanterntrigger", "lanterncam", "lanternlock", "lanternbind"
+            "lanternaction", "lanternanim", "lanternparam", "lanterntrigger", "lanterncam", "lanternlock", "lanternbind",
+            "lanternimage", "lanternimagevar"
         )
         val registry = CustomComponentRegistry(plugin, listOf("org.lantern.mythic"))
         names.forEach { registry.registerCustomComponent(MythicComponentType.MECHANIC, it) }
@@ -46,7 +47,8 @@ object MythicIntegration {
         }
         plugin.logger.info(
             "MythicMobs integration enabled (mechanics: lanternaction / laction, lanternanim / lanim, " +
-                "lanternparam / lparam, lanterntrigger / ltrigger, lanterncam, lanternlock / llock, lanternbind / lbind)"
+                "lanternparam / lparam, lanterntrigger / ltrigger, lanterncam, lanternlock / llock, lanternbind / lbind, " +
+                "lanternimage / limage, lanternimagevar / limagevar)"
         )
     }
 }

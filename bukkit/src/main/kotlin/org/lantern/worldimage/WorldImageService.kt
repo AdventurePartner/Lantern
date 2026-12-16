@@ -32,6 +32,16 @@ object WorldImageService {
         NetworkHandler.sendWorldImageCommand(players, packet)
     }
 
+    fun remove(players: Collection<Player>, ids: Collection<String>) {
+        if (players.isEmpty() || ids.isEmpty()) return
+        val packet = JsonObject()
+        packet.addProperty("action", "remove")
+        val array = JsonArray()
+        ids.forEach(array::add)
+        packet.add("ids", array)
+        NetworkHandler.sendWorldImageCommand(players, packet)
+    }
+
     fun clear(players: Collection<Player>) {
         if (players.isEmpty()) return
         val packet = JsonObject()

@@ -70,6 +70,8 @@ object Configurations {
         LanternPlugin.instance.saveResource("worldImages.yml", "worldImages.yml", false) {
             CacheHandler.worldImages = org.lantern.cache.WorldImageCache(YamlConfiguration.loadConfiguration(it))
         }
+        // 挂着的称号引用的模板被删了就撤下（客户端按新模板表重新解析时也会丢掉它）
+        org.lantern.worldimage.AttachedImages.onTemplatesReloaded()
         UiConfigurations.load()
         WardrobeConfig.load()
         // 动画定义要读外观与模型的 animation 绑定，必须在它们之后

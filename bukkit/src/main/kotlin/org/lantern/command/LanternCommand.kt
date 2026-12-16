@@ -148,7 +148,7 @@ class LanternCommand : CommandExecutor, TabCompleter {
                     .filter { it.startsWith(args[1] ?: "", ignoreCase = true) }
                 "costume" -> listOf("equip", "unequip")
                     .filter { it.startsWith(args[1] ?: "", ignoreCase = true) }
-                "image" -> listOf("text", "texture", "spawn", "damage", "clear")
+                "image" -> listOf("text", "texture", "spawn", "damage", "clear", "attach", "detach", "var", "info")
                     .filter { it.startsWith(args[1] ?: "", ignoreCase = true) }
                 "wardrobe", "lock", "unlock" -> Bukkit.getOnlinePlayers().map { it.name }
                     .filter { it.startsWith(args[1] ?: "", ignoreCase = true) }
@@ -163,6 +163,14 @@ class LanternCommand : CommandExecutor, TabCompleter {
                 args[0].equals("costume", ignoreCase = true) ->
                     validSlots.filter { it.startsWith(args[3] ?: "", ignoreCase = true) }
                 args[0].equals("anim", ignoreCase = true) -> animArgCompletions(args[1]?.lowercase(), args[3] ?: "")
+                args[0].equals("image", ignoreCase = true) -> {
+                    val uuid = args[2]?.let { Bukkit.getPlayerExact(it)?.uniqueId ?: parseUuid(it) }
+                    when (args[1]?.lowercase()) {
+                        "detach" -> uuid?.let { org.lantern.worldimage.AttachedImages.slots(it) } ?: emptySet()
+                        "var" -> uuid?.let { org.lantern.worldimage.AttachedImages.getVariables(it).keys } ?: emptySet()
+                        else -> emptySet()
+                    }.filter { it.startsWith(args[3] ?: "", ignoreCase = true) }
+                }
                 args[0].equals("cam", ignoreCase = true) && args[1]?.lowercase() == "set" ->
                     Bukkit.getOnlinePlayers().map { it.name }
                         .filter { it.startsWith(args[3] ?: "", ignoreCase = true) }
@@ -185,6 +193,7 @@ class LanternCommand : CommandExecutor, TabCompleter {
                 "image" -> when (args[1]?.lowercase()) {
                     "spawn" -> CacheHandler.worldImages.images.keys
                     "damage" -> CacheHandler.worldImages.damage.styles.keys
+                    "attach", "detach", "var", "info" -> Bukkit.getOnlinePlayers().map { it.name }
                     else -> emptyList()
                 }.filter { it.startsWith(args[2] ?: "", ignoreCase = true) }
                 "cam" -> when (args[1]?.lowercase()) {
@@ -212,6 +221,8 @@ class LanternCommand : CommandExecutor, TabCompleter {
                         .filter { it.startsWith(args[4] ?: "", ignoreCase = true) }
                 args[0].equals("anim", ignoreCase = true) && args[1]?.lowercase() == "clip" ->
                     listOf("loop", "once").filter { it.startsWith(args[4] ?: "", ignoreCase = true) }
+                args[0].equals("image", ignoreCase = true) && args[1]?.lowercase() == "attach" ->
+                    CacheHandler.worldImages.images.keys.filter { it.startsWith(args[4] ?: "", ignoreCase = true) }
                 else -> emptyList()
             }
             else -> emptyList()
@@ -961,9 +972,102 @@ class LanternCommand : CommandExecutor, TabCompleter {
                 org.lantern.worldimage.DamageNumbers.preview(player, style.text(amount), style)
                 sender.sendMessage("${ChatColor.GREEN}已在视线前方预览伤害数字样式 '$name'。")
             }
+            "attach" -> {
+                val raw = args.getOrNull(2)
+                val slot = args.getOrNull(3)
+                val template = args.getOrNull(4)
+                if (raw == null || slot == null || template == null) {
+                    imageUsage(sender)
+                    return
+                }
+                val entity = imageTarget(sender, raw) ?: return
+                val overrides = args.drop(5).filterNotNull().joinToString(" ").takeIf { it.isNotEmpty() }?.let { text ->
+                    com.google.gson.JsonObject().also { it.addProperty("text", text) }
+                }
+                val failure = org.lantern.worldimage.AttachedImages.attach(entity, slot, template, overrides)
+                if (failure != null) {
+                    sender.sendMessage("${ChatColor.RED}$failure")
+                    return
+                }
+                sender.sendMessage("${ChatColor.GREEN}已在 ${entityLabel(entity)} 身上挂上槽位 '$slot'（模板 '$template'）。")
+            }
+            "detach" -> {
+                val raw = args.getOrNull(2) ?: run { imageUsage(sender); return }
+                // 离线玩家也能按 UUID 撤下（玩家的挂载跨退服保留）
+                val uuid = Bukkit.getPlayerExact(raw)?.uniqueId ?: parseUuid(raw) ?: run {
+                    sender.sendMessage("${ChatColor.RED}'$raw' 既不是在线玩家也不是 UUID。")
+                    uuidHint(sender, raw)
+                    return
+                }
+                val slot = args.getOrNull(3)
+                val removed = if (slot != null) {
+                    org.lantern.worldimage.AttachedImages.detach(uuid, slot)
+                } else {
+                    org.lantern.worldimage.AttachedImages.detachAll(uuid)
+                }
+                if (removed) {
+                    sender.sendMessage("${ChatColor.GREEN}已撤下 ${slot?.let { "槽位 '$it'" } ?: "全部槽位"}。")
+                } else {
+                    sender.sendMessage("${ChatColor.GRAY}没有可撤下的挂载。")
+                }
+            }
+            "var" -> {
+                val raw = args.getOrNull(2)
+                val key = args.getOrNull(3)
+                if (raw == null || key == null) {
+                    imageUsage(sender)
+                    return
+                }
+                val entity = imageTarget(sender, raw) ?: return
+                val value = args.drop(4).filterNotNull().joinToString(" ").takeIf { it.isNotEmpty() }
+                    ?.let { org.lantern.worldimage.AttachedImages.withPlaceholders(entity, it) }
+                org.lantern.worldimage.AttachedImages.setVariables(entity, mapOf(key to value))
+                if (value == null) {
+                    sender.sendMessage("${ChatColor.GREEN}已删除 ${entityLabel(entity)} 的变量 '$key'。")
+                } else {
+                    sender.sendMessage("${ChatColor.GREEN}${entityLabel(entity)} 的变量 '$key' = $value")
+                }
+            }
+            "info" -> {
+                val raw = args.getOrNull(2) ?: run { imageUsage(sender); return }
+                val uuid = Bukkit.getPlayerExact(raw)?.uniqueId ?: parseUuid(raw) ?: run {
+                    sender.sendMessage("${ChatColor.RED}'$raw' 既不是在线玩家也不是 UUID。")
+                    return
+                }
+                val attached = org.lantern.worldimage.AttachedImages
+                val slots = attached.slots(uuid)
+                val variables = attached.getVariables(uuid)
+                helpHeader(sender, "世界图片挂载（$raw）")
+                if (slots.isEmpty()) sender.sendMessage("${ChatColor.GRAY}没有挂载的槽位。")
+                slots.forEach { slot ->
+                    sender.sendMessage(
+                        "${ChatColor.DARK_GRAY}▪ ${ChatColor.DARK_AQUA}$slot ${ChatColor.GRAY}模板 " +
+                            "${ChatColor.WHITE}${attached.templateOf(uuid, slot)}"
+                    )
+                }
+                variables.forEach { (key, value) ->
+                    sender.sendMessage("${ChatColor.DARK_GRAY}▪ ${ChatColor.GRAY}%$key% ${ChatColor.WHITE}= $value")
+                }
+                sender.sendMessage("${ChatColor.GRAY}已同步给 ${attached.viewerCount(uuid)} 名玩家。")
+            }
             else -> imageUsage(sender)
         }
     }
+
+    /** 挂载与变量的目标：在线玩家名或已加载实体的 UUID */
+    private fun imageTarget(sender: CommandSender, raw: String): org.bukkit.entity.Entity? {
+        Bukkit.getPlayerExact(raw)?.let { return it }
+        val uuid = parseUuid(raw)
+        val entity = uuid?.let { Bukkit.getEntity(it) }
+        if (entity == null) {
+            sender.sendMessage("${ChatColor.RED}找不到 '$raw'：要写在线玩家名，或所在区块已加载的实体 UUID。")
+            uuidHint(sender, raw)
+        }
+        return entity
+    }
+
+    private fun entityLabel(entity: org.bukkit.entity.Entity): String =
+        if (entity is Player) entity.name else "${entity.type.name.lowercase()} ${entity.uniqueId}"
 
     /** 调试实例统一绑定到执行者头顶一米处，坐标取实时 location。 */
     private fun spawnDebugImage(player: Player, instance: com.google.gson.JsonObject) {
@@ -985,6 +1089,10 @@ class LanternCommand : CommandExecutor, TabCompleter {
         helpLine(sender, "lantern image spawn", "<模板名>", "按 worldImages.yml 模板生成世界图片")
         helpLine(sender, "lantern image damage", "[样式] [数值]", "在视线前方预览伤害数字样式")
         helpLine(sender, "lantern image clear", "", "清空自己客户端的全部世界图片")
+        helpLine(sender, "lantern image attach", "<玩家|UUID> <槽位> <模板> [文字]", "把模板图片挂在实体身上（头顶称号），文字覆盖模板的 text")
+        helpLine(sender, "lantern image detach", "<玩家|UUID> [槽位]", "撤下一个槽位，不写槽位撤下全部")
+        helpLine(sender, "lantern image var", "<玩家|UUID> <键> [值]", "设置实体变量（文字里的 %键%），不写值删除；玩家目标的值先经 PAPI 解析")
+        helpLine(sender, "lantern image info", "<玩家|UUID>", "查看实体身上的挂载与变量")
     }
 
     // ============ 载体绑定 ============

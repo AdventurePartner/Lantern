@@ -30,6 +30,8 @@ class LanternPlugin : AyPlugin() {
         org.lantern.animation.ParamService.start(this)
         // 载体绑定：每秒一轮回收到期/失效条目，并对进入宿主视野的玩家补发
         org.lantern.bind.BindRegistry.start(this)
+        // 挂在实体上的世界图片：每秒一轮对走进范围的玩家补发、回收确认消失的实体
+        org.lantern.worldimage.AttachedImages.start(this)
         CustomBlockTracker.load()
         CustomBlockTracker.startAutoSave(this)
         CostumeAssignmentHandler.load()
@@ -41,6 +43,7 @@ class LanternPlugin : AyPlugin() {
         Bukkit.getPluginManager().registerEvents(org.lantern.animation.ActionListener(), this)
         // 伤害数值弹出（世界图片系统的首个应用）
         Bukkit.getPluginManager().registerEvents(org.lantern.listen.DamageNumberListener(), this)
+        Bukkit.getPluginManager().registerEvents(org.lantern.worldimage.AttachedImageListener(), this)
         // 注册消息通道
         Bukkit.getMessenger().registerOutgoingPluginChannel(this, "lantern:main")
         channelListener = LanternChannelMessageListener()
@@ -65,6 +68,7 @@ class LanternPlugin : AyPlugin() {
         org.lantern.animation.ActionAuthority.shutdown()
         org.lantern.animation.ParamService.stop()
         org.lantern.bind.BindRegistry.reset()
+        org.lantern.worldimage.AttachedImages.reset()
         org.lantern.input.InputLockManager.reset()
         CustomBlockTracker.stopAutoSave()
         CustomBlockTracker.save()
