@@ -1,10 +1,12 @@
 package org.lantern.costume.geo
 
+import net.minecraft.client.player.AbstractClientPlayer
 import net.minecraft.resources.Identifier
 import org.lantern.costume.entity.CostumeAnimatable
 import org.lantern.costume.wrapper.CostumeModelWrapper
 import org.lantern.internal.handler.TextureHandler
 import org.lantern.model.GeckoResourceIds
+import org.lantern.uix.widget.entity.DollEntities
 import software.bernie.geckolib.model.GeoModel
 import software.bernie.geckolib.renderer.base.GeoRenderState
 
@@ -26,13 +28,14 @@ class CostumeGeoModel(
     /**
      * 写 texture: skin 的整替外观返回玩家真实皮肤（几何 UV 即标准 64x64 皮肤布局，
      * 方块人=玩家皮肤人偶）；皮肤未加载时回落 wrapper 静态贴图。
-     * 皮肤链：Connection.getPlayerInfo(uuid).getSkin().body().texturePath()
+     * 皮肤链：Connection.getPlayerInfo(uuid).getSkin().body().texturePath()；
+     * 界面纸娃娃的假人用它自己的皮肤（Steve / Alex），与原版身体一致
      */
     override fun getTextureResource(renderState: GeoRenderState): Identifier {
         if (wrapper.playerSkin) {
             val playerId = ownerPlayerId ?: return superTexture()
-            val skin = net.minecraft.client.Minecraft.getInstance().connection
-                ?.getPlayerInfo(playerId)?.skin
+            val skin = (DollEntities.standIn(playerId) as? AbstractClientPlayer)?.skin
+                ?: net.minecraft.client.Minecraft.getInstance().connection?.getPlayerInfo(playerId)?.skin
             skin?.let { return it.body.texturePath() }
         }
         return superTexture()

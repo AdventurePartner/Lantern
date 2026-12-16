@@ -18,6 +18,7 @@ import net.minecraft.world.item.TridentItem
 import net.minecraft.world.item.UseAnim
 import org.lantern.core.animgraph.runtime.Actor
 import org.lantern.platform.ItemTextBridge
+import org.lantern.uix.widget.entity.EntityDollContext
 
 /**
  * 动画图每帧读的实体状态采集（1.21.1 / 1.20.1）。实体 API 的读取集中在这里，
@@ -63,10 +64,13 @@ object ActorSnapshots {
         a.hurtTime = living?.hurtTime ?: 0
         a.baby = living?.isBaby == true
         a.scale = living?.scale ?: 1f
-        a.pitch = living?.xRot ?: entity.xRot
+        // 界面纸娃娃画到一半时朝向是临时改写的：本帧若由它先驱动，要采改写前的值，否则转身速度会跳
+        val real = EntityDollContext.realRotations(entity)
+        a.pitch = real?.pitch ?: living?.xRot ?: entity.xRot
         // 头相对身体的偏航：头部叠加层用它转头
-        a.yaw = living?.let { net.minecraft.util.Mth.wrapDegrees(it.yHeadRot - it.yBodyRot) } ?: 0f
-        a.bodyYaw = living?.yBodyRot ?: entity.yRot
+        a.yaw = real?.let { net.minecraft.util.Mth.wrapDegrees(it.headYaw - it.bodyYaw) }
+            ?: living?.let { net.minecraft.util.Mth.wrapDegrees(it.yHeadRot - it.yBodyRot) } ?: 0f
+        a.bodyYaw = real?.bodyYaw ?: living?.yBodyRot ?: entity.yRot
         a.yawSpeed = living?.let { it.yRot - it.yRotO } ?: 0f
 
         val main = living?.mainHandItem ?: ItemStack.EMPTY

@@ -10,9 +10,12 @@ import net.minecraft.world.entity.Entity;
 import org.lantern.internal.handler.ResourceHandler;
 import org.lantern.model.handler.RendererHandler;
 import org.lantern.model.wrapper.CustomModelWrapper;
+import org.lantern.uix.widget.entity.EntityDollContext;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(EntityRenderer.class)
 public abstract class EntityRenderer1201Mixin {
@@ -42,5 +45,13 @@ public abstract class EntityRenderer1201Mixin {
     )
     private int lantern$adjustNameTagWidth(Font font, FormattedText text) {
         return ResourceHandler.INSTANCE.getAdjustedWidth(font, text);
+    }
+
+    /** 界面纸娃娃不画名牌（玩家的计分板行、实体模型的名牌最终都走这里） */
+    @Inject(method = "renderNameTag", at = @At("HEAD"), cancellable = true)
+    private void lantern$skipNameTagInDoll(CallbackInfo ci) {
+        if (EntityDollContext.getDrawing()) {
+            ci.cancel();
+        }
     }
 }

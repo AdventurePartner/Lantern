@@ -6,6 +6,7 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.util.context.ContextKey
 import org.lantern.costume.bone.PlayerBoneSnapshot
 import org.lantern.model.enums.EntityAnimationState
+import org.lantern.uix.widget.entity.DollEntities
 import software.bernie.geckolib.constant.dataticket.DataTicket
 import java.util.UUID
 
@@ -16,7 +17,7 @@ data class CostumeRenderContext(
     /**
      * P1 玩家宿主化：hostDriven 外观驱动所需的玩家实体（姿态链判定/位移实测
      * 需要实体状态；AvatarRenderState 不携带实体引用，从客户端实体表按 UUID 查）。
-     * 实体不在渲染距离时为 null，该帧 hostDriven 外观跳过驱动
+     * 实体不在渲染距离时为 null，该帧 hostDriven 外观跳过驱动；界面纸娃娃给不在视野的玩家造的假人也算
      */
     val entity: net.minecraft.world.entity.Entity?
 ) {
@@ -31,6 +32,7 @@ data class CostumeRenderContext(
                 else -> EntityAnimationState.IDLE
             }
             val entity = net.minecraft.client.Minecraft.getInstance().level?.getPlayerByUUID(playerId)
+                ?: DollEntities.standIn(playerId)
             return CostumeRenderContext(playerId, pose, animationState, entity)
         }
     }

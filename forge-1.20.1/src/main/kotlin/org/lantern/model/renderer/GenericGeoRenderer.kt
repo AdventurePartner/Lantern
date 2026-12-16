@@ -22,6 +22,7 @@ import org.lantern.model.entity.GenericReplacedEntity
 import org.lantern.model.geo.GenericGeoModel
 import org.lantern.model.wrapper.CustomModelWrapper
 import org.lantern.platform.EntityLookupBridge
+import org.lantern.uix.widget.entity.EntityDollContext
 import software.bernie.geckolib.cache.GeckoLibCache
 import software.bernie.geckolib.renderer.GeoReplacedEntityRenderer
 
@@ -107,6 +108,8 @@ class GenericGeoRenderer<T : Entity>(
     }
 
     private fun resolveBindTransform(entity: Entity, partialTick: Float): BindTransform? {
+        // 界面纸娃娃按实体自身画：平移到宿主会把模型挪出框
+        if (EntityDollContext.drawing) return null
         val bind = BindStore.get(entity.uuid) ?: return null
         val host = EntityLookupBridge.byUuid(bind.host) ?: return null
         val hostYaw = hostBodyYaw(host, partialTick)

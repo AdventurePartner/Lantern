@@ -10,6 +10,7 @@ import org.lantern.uix.style.StyleProperty
 import org.lantern.uix.style.StyleRule
 import org.lantern.uix.widget.IWidget
 import org.lantern.uix.widget.button.ButtonWidgetImpl
+import org.lantern.uix.widget.entity.EntityWidgetImpl
 import org.lantern.uix.widget.image.ImageWidgetImpl
 import org.lantern.uix.widget.input.InputWidgetImpl
 import org.lantern.uix.widget.panel.PanelWidgetImpl
@@ -570,6 +571,11 @@ object LayoutEngine {
         is ProgressBarWidgetImpl -> MeasuredSize(
             width = width ?: ProgressBarWidgetImpl.DEFAULT_WIDTH,
             height = height ?: ProgressBarWidgetImpl.DEFAULT_HEIGHT
+        )
+
+        is EntityWidgetImpl -> MeasuredSize(
+            width = width ?: EntityWidgetImpl.DEFAULT_WIDTH,
+            height = height ?: EntityWidgetImpl.DEFAULT_HEIGHT
         )
 
         is PanelWidgetImpl -> measurePanel(widget, width, height, availW)

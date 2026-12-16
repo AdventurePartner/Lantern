@@ -6,6 +6,7 @@ import org.lantern.uix.interaction.Scrollbars
 import org.lantern.uix.layout.Overflow
 import org.lantern.uix.layout.WidgetGeometry
 import org.lantern.uix.renderer.impl.ButtonRenderer
+import org.lantern.uix.renderer.impl.EntityDollRenderer
 import org.lantern.uix.renderer.impl.HotbarSelectionRenderer
 import org.lantern.uix.renderer.impl.IconBarRenderer
 import org.lantern.uix.renderer.impl.ImageRenderer
@@ -37,6 +38,7 @@ object WidgetRendererRegistry {
         register("vanilla", VanillaElementRenderer)
         register("icon-bar", IconBarRenderer)
         register("progress-bar", ProgressBarRenderer)
+        register("entity", EntityDollRenderer)
         // tabs 的各部分都是容器，按面板画（NeoForge 1.21.10/11 各有 PanelRenderer 副本，这里不用跟着加）
         register("tabs", PanelRenderer)
         register("tab", PanelRenderer)

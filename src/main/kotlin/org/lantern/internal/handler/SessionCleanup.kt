@@ -17,6 +17,7 @@ import org.lantern.internal.network.NetworkParser
 import org.lantern.internal.parser.UiParser
 import org.lantern.model.handler.RendererHandler
 import org.lantern.uix.input.FocusManager
+import org.lantern.uix.widget.entity.DollEntities
 import org.lantern.worldimage.WorldImageManager
 
 /**
@@ -36,6 +37,8 @@ object SessionCleanup {
         TextureHandler.reload()
         UiParser.resetAll()
         FocusManager.blur()
+        // 纸娃娃的假人属于上一个世界
+        DollEntities.clear()
         WorldImageManager.clear()
         // 相机演出（lock/shake/fov/offset/path）与越肩参数都是服务端会话态
         CameraControl.hardReset()

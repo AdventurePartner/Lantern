@@ -2,6 +2,7 @@ package org.lantern.internal.placeholder
 
 import org.lantern.uix.layout.LayoutCache
 import org.lantern.uix.widget.ITextHolder
+import org.lantern.uix.widget.entity.EntityWidgetImpl
 import org.lantern.uix.widget.IWidget
 import org.lantern.uix.IComponent
 
@@ -9,7 +10,7 @@ import org.lantern.uix.IComponent
  * Client-side store that manages PlaceholderAPI text replacement for UI screens.
  *
  * On the first [update] call for a given screen, the widget tree is traversed
- * to discover all [ITextHolder] texts and widget tooltips that contain `%`
+ * to discover all [ITextHolder] texts, widget tooltips and entity-widget sources that contain `%`
  * characters. Each original string is captured as a *template*. Subsequent
  * updates simply perform string replacement against these templates.
  *
@@ -69,6 +70,10 @@ object PlaceholderStore {
         }
         if (component is IWidget && component.tooltip.contains('%')) {
             out.add(Binding(component, component.tooltip) { component.tooltip = it })
+        }
+        // 纸娃娃的 entity 也能写变量（目标玩家的 UUID 或名字）
+        if (component is EntityWidgetImpl && component.source.contains('%')) {
+            out.add(Binding(component, component.source) { component.source = it })
         }
         for (child in component.getChildren()) {
             collectBindings(child, out)

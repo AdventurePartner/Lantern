@@ -21,6 +21,10 @@ import org.lantern.uix.widget.BaseWidget
 import org.lantern.uix.widget.ITextHolder
 import org.lantern.uix.widget.IWidget
 import org.lantern.uix.widget.button.ButtonWidgetImpl
+import org.lantern.uix.widget.entity.DollEntities
+import org.lantern.uix.widget.entity.DollRotation
+import org.lantern.uix.widget.entity.DollTarget
+import org.lantern.uix.widget.entity.EntityWidgetImpl
 import org.lantern.uix.widget.image.ImageWidgetImpl
 import org.lantern.uix.widget.input.InputWidgetImpl
 import org.lantern.uix.widget.panel.PanelWidgetImpl
@@ -75,6 +79,12 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
         }
         "disabled" -> (widget as? TabWidgetImpl)?.disabled ?: Undefined.instance
         "header" -> (widget as? TabWidgetImpl)?.let { of(it.header) } ?: Undefined.instance
+        "entity" -> (widget as? EntityWidgetImpl)?.source ?: Undefined.instance
+        "rotate" -> (widget as? EntityWidgetImpl)?.rotate?.key ?: Undefined.instance
+        "yaw" -> (widget as? EntityWidgetImpl)?.yaw?.toDouble() ?: Undefined.instance
+        "pitch" -> (widget as? EntityWidgetImpl)?.pitch?.toDouble() ?: Undefined.instance
+        "scale" -> (widget as? EntityWidgetImpl)?.scale?.toDouble() ?: Undefined.instance
+        "present" -> (widget as? EntityWidgetImpl)?.let { DollEntities.resolve(it.target) != null } ?: Undefined.instance
         "visible" -> widget.style.getBoolean(StyleProperty.VISIBLE)
         "display" -> widget.style.getString(StyleProperty.DISPLAY)
         "width" -> layout { WidgetGeometry.box(widget).width }
@@ -115,6 +125,16 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
                 else -> unsupported(name)
             }
             "selected" -> setSelected(value)
+            "entity" -> {
+                (widget as? EntityWidgetImpl ?: unsupported(name)).source = text(value).ifEmpty { DollTarget.SELF }
+                // 脚本接管：变量刷新不再按模板覆盖它
+                PlaceholderStore.release(widget)
+            }
+            "rotate" -> (widget as? EntityWidgetImpl ?: unsupported(name)).rotate = DollRotation.fromKey(text(value))
+                ?: throw Context.reportRuntimeError("rotate 只能是 ${DollRotation.entries.joinToString(" / ") { it.key }}")
+            "yaw" -> (widget as? EntityWidgetImpl ?: unsupported(name)).yaw = finite(name, value)
+            "pitch" -> (widget as? EntityWidgetImpl ?: unsupported(name)).pitch = finite(name, value)
+            "scale" -> (widget as? EntityWidgetImpl ?: unsupported(name)).scale = finite(name, value)
             "disabled" -> {
                 (widget as? TabWidgetImpl ?: unsupported(name)).disabled = Context.toBoolean(value)
                 ScriptRuntime.markDirty(widget)
@@ -138,6 +158,7 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
         if (widget is ImageWidgetImpl) own.add("texture")
         if (widget is TabsWidgetImpl) own.add("selected")
         if (widget is TabWidgetImpl) own.addAll(listOf("selected", "disabled"))
+        if (widget is EntityWidgetImpl) own.addAll(listOf("entity", "rotate", "yaw", "pitch", "scale", "present"))
         if (widget is PanelWidgetImpl && Overflow.scrolls(widget)) own.addAll(listOf("scrollTop", "scrollLeft"))
         return (own + super.getIds()).toTypedArray()
     }
@@ -300,6 +321,7 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
             "id", "type", "screen", "text", "tooltip", "texture", "value", "placeholder", "action", "focused",
             "password", "key", "hovered", "visible", "display", "width", "height", "rect", "style", "parent", "children",
             "selected", "disabled", "header",
+            "entity", "rotate", "yaw", "pitch", "scale", "present",
             "scrollTop", "scrollLeft", "scrollHeight", "scrollWidth", "clientHeight", "clientWidth"
         )
 
@@ -358,6 +380,12 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
             value == null || Undefined.isUndefined(value) || (value is CharSequence && value.isEmpty())
 
         private fun text(value: Any?): String = if (value == null || Undefined.isUndefined(value)) "" else Context.toString(value)
+
+        private fun finite(property: String, value: Any?): Float {
+            val number = Context.toNumber(value)
+            if (!number.isFinite()) throw Context.reportRuntimeError("$property 必须是数字")
+            return number.toFloat()
+        }
 
         private fun unsupported(property: String): Nothing =
             throw Context.reportRuntimeError("这个组件没有 '$property' 属性")

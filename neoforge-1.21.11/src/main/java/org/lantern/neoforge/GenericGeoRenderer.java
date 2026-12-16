@@ -25,6 +25,7 @@ import org.lantern.model.geo.GenericGeoModel;
 import org.lantern.model.renderstate.LanternDataTickets;
 import org.lantern.model.renderstate.ReplacedRenderData;
 import org.lantern.model.wrapper.CustomModelWrapper;
+import org.lantern.uix.widget.entity.EntityDollContext;
 import software.bernie.geckolib.cache.GeckoLibResources;
 import software.bernie.geckolib.renderer.GeoReplacedEntityRenderer;
 import software.bernie.geckolib.renderer.base.BoneSnapshots;
@@ -138,6 +139,10 @@ public final class GenericGeoRenderer<R extends EntityRenderState & GeoRenderSta
      * 提取阶段可能并发执行，这里只做只读查表，不写任何共享状态
      */
     private BindTransform resolveBindTransform(Entity entity, float partialTick) {
+        // 界面纸娃娃按实体自身画：平移到宿主会把模型挪出框
+        if (EntityDollContext.getDrawing()) {
+            return null;
+        }
         BindStore.Bind bind = BindStore.get(entity.getUUID());
         if (bind == null) {
             return null;

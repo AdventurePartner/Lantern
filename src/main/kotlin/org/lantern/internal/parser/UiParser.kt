@@ -21,6 +21,8 @@ import org.lantern.uix.script.ScriptRuntime
 import org.lantern.uix.script.ScriptSource
 import org.lantern.uix.widget.IWidget
 import org.lantern.uix.widget.button.ButtonWidgetImpl
+import org.lantern.uix.widget.entity.DollRotation
+import org.lantern.uix.widget.entity.EntityWidgetImpl
 import org.lantern.uix.widget.image.ImageWidgetImpl
 import org.lantern.uix.widget.input.InputWidgetImpl
 import org.lantern.uix.widget.panel.PanelWidgetImpl
@@ -180,6 +182,7 @@ object UiParser {
             "vanilla" -> VanillaElementWidgetImpl(parseVanillaElement(node))
             "icon-bar" -> IconBarWidgetImpl(parseStat(type, node), parseTextures(node))
             "progress-bar" -> ProgressBarWidgetImpl(parseStat(type, node), parseTextures(node))
+            "entity" -> parseEntity(node)
             "div" -> PanelWidgetImpl("div")
             "tabs" -> TabsWidgetImpl()
             "tab" -> TabWidgetImpl()
@@ -310,6 +313,29 @@ object UiParser {
         }
         return stat
     }
+
+    /** 纸娃娃：`entity` 没写时画自己；`rotate` 认不出时告警，按跟随鼠标处理。 */
+    private fun parseEntity(node: JsonObject): EntityWidgetImpl = EntityWidgetImpl().also { widget ->
+        node.get("entity")?.takeIf { it.isJsonPrimitive }?.asString?.let { widget.source = it }
+        node.get("rotate")?.takeIf { it.isJsonPrimitive }?.asString?.let { raw ->
+            val rotate = DollRotation.fromKey(raw)
+            if (rotate == null) {
+                Lantern.logger.warn(
+                    "[Lantern] entity 节点的 rotate '{}' 无效，可用值: {}",
+                    raw, DollRotation.entries.joinToString { it.key }
+                )
+            }
+            widget.rotate = rotate ?: DollRotation.MOUSE
+        }
+        widget.yaw = floatOf(node, "yaw") ?: 0f
+        widget.pitch = floatOf(node, "pitch") ?: 0f
+        widget.scale = floatOf(node, "scale") ?: 1f
+    }
+
+    private fun floatOf(node: JsonObject, key: String): Float? =
+        node.get(key)?.takeIf { it.isJsonPrimitive }
+            ?.let { runCatching { it.asFloat }.getOrNull() }
+            ?.takeIf { it.isFinite() }
 
     /** `textures` 映射：键统一小写（empty/half/full、fill/background，可带 `<状态>-` 前缀）。 */
     private fun parseTextures(node: JsonObject): Map<String, String> {

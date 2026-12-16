@@ -81,6 +81,8 @@ sourceSets {
             "org/lantern/uix/canvas/impl/GuiCanvas.kt",
             "org/lantern/uix/hud/VanillaHudPoses.kt",
             "org/lantern/uix/renderer/GuiPose.kt",
+            // 纸娃娃：本模块走画中画（submitEntityRenderState）
+            "org/lantern/uix/renderer/GuiEntityDraw.kt",
             "org/lantern/uix/renderer/ScissorClip.kt",
             "org/lantern/uix/renderer/TooltipRenderer.kt",
             "org/lantern/uix/renderer/impl/ImageRenderer.kt",

@@ -5,7 +5,9 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import org.lantern.Lantern
 import org.lantern.internal.parser.UiParser
+import org.lantern.internal.placeholder.PlaceholderStore
 import org.lantern.uix.event.EventDispatcher
+import org.lantern.uix.event.MouseEvent
 import org.lantern.uix.input.FocusManager
 import org.lantern.uix.interaction.Scrollbars
 import org.lantern.uix.layout.LayoutCache
@@ -13,6 +15,7 @@ import org.lantern.uix.layout.WidgetGeometry
 import org.lantern.uix.style.Display
 import org.lantern.uix.style.StyleProperty
 import org.lantern.uix.widget.IWidget
+import org.lantern.uix.widget.entity.EntityWidgetImpl
 import org.lantern.uix.widget.input.InputWidgetImpl
 import org.lantern.uix.widget.panel.PanelWidgetImpl
 import org.lantern.uix.widget.tabs.TabWidgetImpl
@@ -87,6 +90,7 @@ internal object ScriptSelfCheck {
         check("tabs end to end") { tabsRoundTrip() }
         check("events end to end") { eventsRoundTrip() }
         check("scroll end to end") { scrollRoundTrip() }
+        check("entity end to end") { entityRoundTrip() }
         return results
     }
 
@@ -383,6 +387,85 @@ internal object ScriptSelfCheck {
             if (result != expected) Lantern.logger.warn("[Lantern/Script] selfcheck api: expected {} got {}", expected, result)
             return result == expected
         } finally {
+            UiParser.resetAll()
+        }
+    }
+
+    /**
+     * 纸娃娃：没写宽高时默认 50×70；脚本读写 entity / rotate / yaw / pitch / scale，认不出的 rotate 与非数字报错；
+     * entity 里的变量随界面变量刷新、脚本写过之后不再被覆盖；drag 模式按下就捕获鼠标，拖动改 yaw / pitch（俯仰有上限）。
+     * 标题画面没有世界，present 恒为 false，实体本身画不画不在这里验
+     */
+    private fun entityRoundTrip(): Boolean {
+        val script = """
+            var log = [];
+            var d = ui.find('d');
+            log.push([d.entity, d.rotate, d.yaw, d.scale, d.width + 'x' + d.height].join(','));
+            var c = ui.create({ type: 'entity' });
+            ui.root.append(c);
+            log.push([c.entity, c.rotate, c.width + 'x' + c.height, c.present].join(','));
+            c.entity = '069a79f4-44e9-4726-a5be-fca90e38aaf5'; c.rotate = 'drag'; c.yaw = -45; c.pitch = 10; c.scale = 2;
+            log.push([c.entity, c.rotate, c.yaw, c.pitch, c.scale].join(','));
+            try { c.rotate = 'spin'; log.push('rotate accepted'); } catch (e) { log.push('rotate rejected'); }
+            try { c.yaw = 'abc'; log.push('yaw accepted'); } catch (e) { log.push('yaw rejected'); }
+            function placeholder() { return ui.find('p').entity; }
+            function takeOver() { ui.find('p').entity = 'self'; }
+            function angles() { return d.yaw + ',' + d.pitch; }
+            var result = log.join('|');
+        """.trimIndent()
+        val screen = JsonObject().apply {
+            addProperty("id", SCREEN_ID)
+            addProperty("screen-type", "hud")
+            add("root", JsonParser.parseString(
+                """{"type":"div","style":{"display":"flex"},"children":[
+                    {"type":"entity","id":"d","entity":"target","rotate":"drag","yaw":30,"scale":1.5},
+                    {"type":"entity","id":"p","entity":"%t%"}]}"""
+            ))
+            add("scripts", JsonArray().apply {
+                add(JsonObject().apply {
+                    addProperty("name", "selfcheck-entity.js")
+                    addProperty("source", script)
+                })
+            })
+        }
+        var root: IWidget? = null
+        try {
+            UiParser.parseScreens(JsonArray().apply { add(screen) }, null)
+            val runtime = ScriptRuntime.script(SCREEN_ID) ?: return false
+            root = runtime.root
+            LayoutCache.getOrCompute(runtime.root, 320, 240)
+            fun call(name: String): String = ScriptEngine.withContext(ScriptEngine.CALL_BUDGET_MS) { cx ->
+                val fn = ScriptableObject.getProperty(runtime.scope, name) as org.mozilla.javascript.Function
+                fn.call(cx, runtime.scope, runtime.scope, emptyArray()).toString()
+            }
+            val steps = mutableListOf<Any>()
+            steps += ScriptEngine.withContext(ScriptEngine.CALL_BUDGET_MS) { _ ->
+                ScriptableObject.getProperty(runtime.scope, "result").toString()
+            }
+
+            PlaceholderStore.update(SCREEN_ID, runtime.root, mapOf("%t%" to "Notch"))
+            steps += call("placeholder")
+            call("takeOver")
+            PlaceholderStore.update(SCREEN_ID, runtime.root, mapOf("%t%" to "Jeb"))
+            steps += call("placeholder")
+
+            // 拖动：+20 / +40 像素按 1.5°/像素换算，俯仰夹在 45°
+            val doll = WidgetHandle.findWidget(runtime.root, "d") as? EntityWidgetImpl ?: return false
+            steps += EventDispatcher.pointerDown(
+                runtime.root, WidgetGeometry.absoluteX(doll) + 5, WidgetGeometry.absoluteY(doll) + 5, 0
+            )
+            doll.dispatchPointerDrag(MouseEvent(5, 5, deltaX = 20, deltaY = 40))
+            EventDispatcher.cancelCapture()
+            steps += call("angles")
+
+            val actual = steps.joinToString("|")
+            val expected = "target,drag,30,1.5,50x70|self,mouse,50x70,false|" +
+                "069a79f4-44e9-4726-a5be-fca90e38aaf5,drag,-45,10,2|rotate rejected|yaw rejected|" +
+                "Notch|self|true|60,45"
+            if (actual != expected) Lantern.logger.warn("[Lantern/Script] selfcheck entity: expected {} got {}", expected, actual)
+            return actual == expected
+        } finally {
+            root?.let { EventDispatcher.forget(it) }
             UiParser.resetAll()
         }
     }
