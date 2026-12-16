@@ -473,6 +473,31 @@ class UiConfigurationsTest {
         }
     }
 
+    @Test
+    fun `bundled scroll demo parses without warnings and keeps scroll styles`() = withScriptRoot {
+        val resources = File("src/main/resources")
+        val previous = UiConfigurations.globalStyles
+        UiConfigurations.globalStyles = UiConfigurations.loadStyles(File(resources, "styles")) {}
+        try {
+            val warnings = mutableListOf<String>()
+            val config = YamlConfiguration.loadConfiguration(File(resources, "screens/scroll_demo.yml.example"))
+            val screen = UiConfigurations.parseScreen(config) { warnings.add(it) }
+
+            assertEquals(emptyList<String>(), warnings)
+            assertEquals(1, screen.getAsJsonArray("scripts").size())
+            val card = screen.getAsJsonObject("root").getAsJsonArray("children")[0].asJsonObject
+            val tags = card.getAsJsonArray("children")[1].asJsonObject.getAsJsonObject("style")
+            assertEquals("auto", tags.get("overflow-x").asString)
+            assertEquals("thin", tags.get("scrollbar-width").asString)
+            val list = card.getAsJsonArray("children")[2].asJsonObject.getAsJsonObject("style")
+            assertEquals("auto", list.get("overflow-y").asString)
+            assertEquals(20, list.get("scroll-step").asInt)
+            assertEquals("#A0FFFFFF #20FFFFFF", list.get("scrollbar-color").asString)
+        } finally {
+            UiConfigurations.globalStyles = previous
+        }
+    }
+
     private fun parseYaml(text: String, warnings: MutableList<String>): JsonObject {
         val config = YamlConfiguration.loadConfiguration(StringReader(text))
         return UiConfigurations.parseScreen(config) { warnings.add(it) }

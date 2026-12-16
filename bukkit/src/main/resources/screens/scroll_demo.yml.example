@@ -1,0 +1,120 @@
+# 滚动示例：改名为 scroll_demo.yml 后 /lantern reload，再 /lantern open scroll_demo 打开。
+#
+# 中间是竖向列表（overflow-y: auto）：滚轮滚动，或者按住右边的滚动条拖动；快滚到底时脚本再追加 10 行。
+# 上面一排标签是横向列表（overflow-x: auto）：放不下时鼠标停在上面滚轮就是横向滚动。
+# 「回到顶部」「跳到第 25 行」演示脚本写 scrollTop 和 scrollIntoView()。卡片样式在 styles/example.yml。
+id: scroll_demo
+screen-type: gui
+script: |
+  var list = ui.find('list');
+  var status = ui.find('status');
+  var count = 0;
+  function addRows(n) {
+    for (var i = 0; i < n; i++) {
+      count++;
+      list.append(ui.create({
+        type: 'button', id: 'row' + count, text: '第 ' + count + ' 行',
+        style: { width: '100%', height: 18 }
+      }));
+    }
+  }
+  function showStatus() {
+    status.text = '§7滚到 ' + list.scrollTop + ' / ' + (list.scrollHeight - list.clientHeight) + '，共 ' + count + ' 行';
+  }
+  list.on('scroll', () => {
+    if (list.scrollTop + list.clientHeight >= list.scrollHeight - 10) addRows(10);
+    showStatus();
+  });
+  list.on('click', (e) => {
+    if (e.target.id.indexOf('row') === 0) status.text = '§a点了' + e.target.text;
+  });
+  ui.find('to-top').on('click', () => { list.scrollTop = 0; showStatus(); });
+  ui.find('to-25').on('click', () => { ui.find('row25').scrollIntoView(); showStatus(); });
+  addRows(30);
+
+styles:
+  tag:
+    width: 40
+    height: 14
+    background: "#30FFFFFF"
+    border-radius: 7
+
+root:
+  type: div
+  style:
+    display: flex
+    justify-content: center
+    align-items: center
+  children:
+    - type: div
+      style-ref: card
+      style:
+        width: 240
+        height: 210
+        display: flex
+        align-items: stretch   # 列表、标签栏都拉满卡片宽度
+        gap: 6
+      children:
+        - type: text
+          text: "§l滚动示例"
+
+        # 横向列表：一行放不下就横向滚动，滚动条细一点贴在下边
+        - type: div
+          style:
+            display: flex
+            flex-direction: row
+            gap: 3
+            padding-bottom: 4
+            overflow-x: auto
+            scrollbar-width: thin
+          children:
+            - { type: button, text: "武器", style-ref: tag }
+            - { type: button, text: "护甲", style-ref: tag }
+            - { type: button, text: "饰品", style-ref: tag }
+            - { type: button, text: "药水", style-ref: tag }
+            - { type: button, text: "材料", style-ref: tag }
+            - { type: button, text: "食物", style-ref: tag }
+            - { type: button, text: "卷轴", style-ref: tag }
+            - { type: button, text: "宝石", style-ref: tag }
+            - { type: button, text: "坐骑", style-ref: tag }
+            - { type: button, text: "时装", style-ref: tag }
+
+        # 竖向列表：flex-grow 占满卡片剩下的高度，行由脚本加
+        - type: div
+          id: list
+          style:
+            display: flex
+            flex-grow: 1
+            gap: 2
+            padding: 3
+            padding-right: 9
+            overflow-y: auto
+            scroll-step: 20
+            scrollbar-color: "#A0FFFFFF #20FFFFFF"
+            background: "#40000000"
+            border-radius: 4
+
+        - type: text
+          id: status
+          text: "§7滚轮滚动，或者拖右边的滚动条"
+
+        - type: div
+          style:
+            display: flex
+            flex-direction: row
+            gap: 4
+          children:
+            - type: button
+              id: to-top
+              text: "回到顶部"
+              style-ref: button
+              style:
+                width: 70
+                height: 16
+            - type: button
+              id: to-25
+              text: "跳到第 25 行"
+              style-ref: button
+              style:
+                width: 80
+                height: 16
