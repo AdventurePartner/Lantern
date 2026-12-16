@@ -498,6 +498,74 @@ class UiConfigurationsTest {
         }
     }
 
+    @Test
+    fun `entity keys are sent on both parse paths and warned elsewhere`() {
+        val warnings = mutableListOf<String>()
+
+        val root = parseYaml(
+            """
+            id: doll
+            screen-type: gui
+            root:
+              type: entity
+              entity: self
+              rotate: drag
+              yaw: -20
+              pitch: 7.5
+              scale: 1.2
+              children:
+                - type: entity
+                  entity: "%target_uuid%"
+                  rotate: fixed
+                  yaw: 30
+                - type: text
+                  scale: 2
+            """.trimIndent(),
+            warnings
+        ).getAsJsonObject("root")
+
+        assertEquals("self", root.get("entity").asString)
+        assertEquals("drag", root.get("rotate").asString)
+        assertEquals(-20.0, root.get("yaw").asDouble)
+        assertEquals(7.5, root.get("pitch").asDouble)
+        assertEquals(1.2, root.get("scale").asDouble)
+        val child = root.getAsJsonArray("children")[0].asJsonObject
+        assertEquals("%target_uuid%", child.get("entity").asString)
+        assertEquals("fixed", child.get("rotate").asString)
+        assertEquals(30.0, child.get("yaw").asDouble)
+        assertEquals(1, warnings.size)
+        assertTrue(warnings[0].contains("text 节点") && warnings[0].contains("scale"))
+    }
+
+    @Test
+    fun `entity sources rotations and numbers that cannot be recognized are warned`() {
+        val warnings = mutableListOf<String>()
+
+        val root = parseYaml(
+            """
+            id: doll
+            screen-type: gui
+            root:
+              type: div
+              children:
+                - { type: entity, entity: target }
+                - { type: entity, entity: Notch }
+                - { type: entity, entity: 069a79f4-44e9-4726-a5be-fca90e38aaf5 }
+                - { type: entity, entity: "not a name!", rotate: spin, yaw: left }
+            """.trimIndent(),
+            warnings
+        ).getAsJsonObject("root")
+
+        val bad = root.getAsJsonArray("children")[3].asJsonObject
+        assertEquals("not a name!", bad.get("entity").asString)
+        assertEquals("spin", bad.get("rotate").asString)
+        assertEquals(null, bad.get("yaw"))
+        assertEquals(3, warnings.size)
+        assertTrue(warnings[0].contains("entity 'not a name!'"))
+        assertTrue(warnings[1].contains("rotate 'spin'"))
+        assertTrue(warnings[2].contains("yaw 'left'"))
+    }
+
     private fun parseYaml(text: String, warnings: MutableList<String>): JsonObject {
         val config = YamlConfiguration.loadConfiguration(StringReader(text))
         return UiConfigurations.parseScreen(config) { warnings.add(it) }

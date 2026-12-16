@@ -273,6 +273,8 @@ object UiConfigurations {
         textValue(section.get("title"))?.let { node.addProperty("title", it) }
         if (section.contains("disabled")) node.addProperty("disabled", section.getBoolean("disabled"))
         headerNodes(section.get("header"), screenId, styleNames, warn)?.let { node.add("header", it) }
+        // entity（纸娃娃）：画谁、朝向、缩放
+        copyEntityKeys(node, label, section::get, warn)
 
         section.getConfigurationSection("style")?.let { node.add("style", parseStyleSection(it, "$label 的 style", warn)) }
         // icon-bar / progress-bar 的贴图表（empty/half/full、fill/background 等）
@@ -317,6 +319,7 @@ object UiConfigurations {
         textValue(map["title"])?.let { node.addProperty("title", it) }
         (map["disabled"] as? Boolean)?.let { node.addProperty("disabled", it) }
         headerNodes(map["header"], screenId, styleNames, warn)?.let { node.add("header", it) }
+        copyEntityKeys(node, label, { map[it] }, warn)
 
         @Suppress("UNCHECKED_CAST")
         (map["style"] as? Map<*, *>)?.let { node.add("style", parseStyleFromMap(it, "$label 的 style", warn)) }
@@ -355,6 +358,48 @@ object UiConfigurations {
         listOf("title", "header", "disabled").filter { has(it) && type != "tab" }.forEach {
             warn("$label 写了 $it，只有 tab 认")
         }
+        ENTITY_KEYS.filter { has(it) && type != "entity" }.forEach {
+            warn("$label 写了 $it，只有 entity（纸娃娃）认")
+        }
+    }
+
+    private val ENTITY_KEYS = listOf("entity", "rotate", "yaw", "pitch", "scale")
+    private val ENTITY_ROTATIONS = setOf("mouse", "fixed", "drag")
+    private val PLAYER_NAME = Regex("[A-Za-z0-9_]{1,16}")
+
+    /**
+     * 纸娃娃的键原样下发（两种写法共用，[get] 取原始值），认不出的取值告警：
+     * `entity` 是 self / target / UUID / 玩家名 / 含 %变量%，`rotate` 是 mouse / fixed / drag，其余是数字
+     */
+    private fun copyEntityKeys(node: JsonObject, label: String, get: (String) -> Any?, warn: (String) -> Unit) {
+        get("entity")?.toString()?.trim()?.let { entity ->
+            if (!isEntitySource(entity)) {
+                warn("$label 的 entity '$entity' 认不出：写 self、target、玩家 UUID、玩家名或 %变量%")
+            }
+            node.addProperty("entity", entity)
+        }
+        get("rotate")?.toString()?.trim()?.let { rotate ->
+            if (rotate.lowercase() !in ENTITY_ROTATIONS) {
+                warn("$label 的 rotate '$rotate' 无效，可用值: ${ENTITY_ROTATIONS.joinToString()}")
+            }
+            node.addProperty("rotate", rotate)
+        }
+        listOf("yaw", "pitch", "scale").forEach { key ->
+            val raw = get(key) ?: return@forEach
+            val number = (raw as? Number)?.toDouble() ?: raw.toString().trim().toDoubleOrNull()
+            if (number == null || !number.isFinite()) {
+                warn("$label 的 $key '$raw' 不是数字，已忽略")
+            } else {
+                node.addProperty(key, number)
+            }
+        }
+    }
+
+    private fun isEntitySource(value: String): Boolean = when {
+        value.contains('%') -> true
+        value.equals("self", ignoreCase = true) || value.equals("target", ignoreCase = true) -> true
+        value.length == 36 && runCatching { java.util.UUID.fromString(value) }.isSuccess -> true
+        else -> PLAYER_NAME.matches(value)
     }
 
     /**
