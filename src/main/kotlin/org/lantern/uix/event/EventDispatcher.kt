@@ -2,12 +2,14 @@ package org.lantern.uix.event
 
 import org.lantern.uix.IComponent
 import org.lantern.uix.interaction.ResizeHandles
+import org.lantern.uix.interaction.Scrollbars
 import org.lantern.uix.layout.LayoutRect
 import org.lantern.uix.layout.Overflow
 import org.lantern.uix.layout.WidgetGeometry
 import org.lantern.uix.style.Display
 import org.lantern.uix.style.StyleProperty
 import org.lantern.uix.widget.IWidget
+import org.lantern.uix.widget.panel.PanelWidgetImpl
 import org.lantern.uix.widget.slot.HotbarSelectionWidgetImpl
 import org.lwjgl.glfw.GLFW
 import java.util.Collections
@@ -16,7 +18,7 @@ import java.util.IdentityHashMap
 /**
  * 鼠标命中：区域与渲染器一致（[WidgetGeometry.box]），不可见容器的子组件不画也不参与命中；
  * 兄弟组件按列表顺序绘制、后画的盖在上面，所以点击与查找从最后一个子组件开始。
- * 按下后被组件捕获的鼠标（拖动、resize 把手）只有一份，全局共用。
+ * 按下后被组件捕获的鼠标（拖动、resize 把手、滚动条）只有一份，全局共用。
  *
  * 点击、双击、滚轮由深到浅送达（[bubble]）：没被消费就继续交给下面重叠的兄弟组件、再交给父组件，
  * 每一层的坐标相对该层组件，[MouseEvent.target] 始终是最初命中的组件。
@@ -97,7 +99,8 @@ object EventDispatcher {
         val button: Int,
         var lastX: Int,
         var lastY: Int,
-        val resize: ResizeHandles.Drag?
+        val resize: ResizeHandles.Drag? = null,
+        val scrollbar: Scrollbars.Drag? = null
     )
 
     private var capture: Capture? = null
@@ -111,9 +114,9 @@ object EventDispatcher {
     private const val DOUBLE_CLICK_MS = 250L
 
     /**
-     * 按下（屏幕坐标）：命中顺序同点击（子组件优先、上层优先），每个组件先判断自己右下角的 resize 把手（把手画在子组件之上）。
-     * 把手或 onPointerDown 处理器消费了事件就捕获鼠标，之后的拖动与松开都发给它；
-     * 没被把手接走时照常分发 click（按钮、输入框沿用按下即触发）。
+     * 按下（屏幕坐标）：命中顺序同点击（子组件优先、上层优先），每个组件先判断自己右下角的 resize 把手、再判断滚动条
+     * （两者都画在子组件之上）。把手、滚动条或 onPointerDown 处理器消费了事件就捕获鼠标，之后的拖动与松开都发给它；
+     * 没被把手或滚动条接走时照常分发 click（按钮、输入框沿用按下即触发）。
      * 与上一次按下命中同一个组件、同一个键且间隔不超过 [DOUBLE_CLICK_MS] 时，再沿同样的路径分发 dblclick。
      * 返回是否有组件消费了事件。
      */
@@ -153,8 +156,14 @@ object EventDispatcher {
         val rect = findRect(component)
         if (button == 0 && component is IWidget && rect != null) {
             ResizeHandles.begin(component, rect, localX, localY, mouseX, mouseY)?.let { drag ->
-                capture = Capture(component, button, mouseX, mouseY, drag)
+                capture = Capture(component, button, mouseX, mouseY, resize = drag)
                 return true
+            }
+            if (component is PanelWidgetImpl && Overflow.scrolls(component)) {
+                Scrollbars.begin(component, rect, localX, localY, mouseX, mouseY)?.let { drag ->
+                    capture = Capture(component, button, mouseX, mouseY, scrollbar = drag)
+                    return true
+                }
             }
         }
         val cx = rect?.x ?: styleX(component)
@@ -170,7 +179,7 @@ object EventDispatcher {
         val target = origin.target ?: component.also { origin.target = it }
         val down = MouseEvent(localX - rect.x, localY - rect.y, button, target = target)
         component.dispatchPointerDown(down)
-        if (down.consumed && component is IWidget) capture = Capture(component, button, mouseX, mouseY, null)
+        if (down.consumed && component is IWidget) capture = Capture(component, button, mouseX, mouseY)
         val click = MouseEvent(localX - rect.x, localY - rect.y, button, target = target)
         component.dispatchClick(click)
         return down.consumed || click.consumed
@@ -197,6 +206,11 @@ object EventDispatcher {
             ResizeHandles.drag(drag, mouseX, mouseY)
             return
         }
+        val scrollbar = current.scrollbar
+        if (scrollbar != null) {
+            Scrollbars.drag(scrollbar, mouseX, mouseY)
+            return
+        }
         current.widget.dispatchPointerDrag(localEvent(current.widget, mouseX, mouseY, current.button, deltaX, deltaY))
     }
 
@@ -206,10 +220,11 @@ object EventDispatcher {
         if (button != current.button) return false
         capture = null
         val drag = current.resize
-        if (drag != null) {
-            ResizeHandles.end(drag)
-        } else {
-            current.widget.dispatchPointerUp(localEvent(current.widget, mouseX, mouseY, button, 0, 0))
+        val scrollbar = current.scrollbar
+        when {
+            drag != null -> ResizeHandles.end(drag)
+            scrollbar != null -> Scrollbars.end(scrollbar)
+            else -> current.widget.dispatchPointerUp(localEvent(current.widget, mouseX, mouseY, button, 0, 0))
         }
         return true
     }
@@ -338,9 +353,9 @@ object EventDispatcher {
     private fun contains(rect: LayoutRect, mouseX: Int, mouseY: Int): Boolean =
         mouseX in rect.x until rect.x + rect.width && mouseY in rect.y until rect.y + rect.height
 
-    /** 鼠标落在 overflow: hidden 组件的区域外：它和子组件都已被裁掉，不参与命中。 */
+    /** 鼠标落在裁切组件（overflow: hidden / auto / scroll）的区域外：它和子组件都已被裁掉，不参与命中。 */
     private fun isClippedOut(component: IComponent, mouseX: Int, mouseY: Int): Boolean =
-        component is IWidget && Overflow.isHidden(component) && !Overflow.contains(component, mouseX, mouseY)
+        component is IWidget && Overflow.clips(component) && !Overflow.contains(component, mouseX, mouseY)
 
     // 未参与布局的容器在 PanelRenderer 里按 style 的 x/y 平移子组件，命中换算要与之一致
     private fun styleX(component: IComponent): Int =

@@ -40,6 +40,15 @@ enum class StyleProperty(val key: String) {
     GAP("gap"),
     ANCHOR("anchor"),
     OVERFLOW("overflow"),
+    // 单个轴的 overflow，写了就覆盖 overflow；auto / scroll 的容器可以滚动
+    OVERFLOW_X("overflow-x"),
+    OVERFLOW_Y("overflow-y"),
+
+    // 滚动条：宽度（数字或 none）、颜色（`滑块 [轨道]`）、圆角；滚轮一格滚动的像素
+    SCROLLBAR_WIDTH("scrollbar-width"),
+    SCROLLBAR_COLOR("scrollbar-color"),
+    SCROLLBAR_RADIUS("scrollbar-radius"),
+    SCROLL_STEP("scroll-step"),
 
     // 过渡时长：tabs 指示器滑到新选中的标签头用，`200ms` / `0.2s` / 毫秒数 / `none`
     TRANSITION("transition"),

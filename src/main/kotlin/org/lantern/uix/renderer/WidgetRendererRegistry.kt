@@ -2,6 +2,7 @@ package org.lantern.uix.renderer
 
 import net.minecraft.client.gui.GuiGraphics
 import org.lantern.uix.interaction.ResizeHandles
+import org.lantern.uix.interaction.Scrollbars
 import org.lantern.uix.layout.Overflow
 import org.lantern.uix.layout.WidgetGeometry
 import org.lantern.uix.renderer.impl.ButtonRenderer
@@ -18,6 +19,7 @@ import org.lantern.uix.renderer.impl.VanillaElementRenderer
 import org.lantern.uix.style.Display
 import org.lantern.uix.style.StyleRule
 import org.lantern.uix.widget.IWidget
+import org.lantern.uix.widget.panel.PanelWidgetImpl
 
 object WidgetRendererRegistry {
 
@@ -60,7 +62,7 @@ object WidgetRendererRegistry {
     @Suppress("UNCHECKED_CAST")
     private fun renderClipped(widget: IWidget, graphics: GuiGraphics, mouseX: Int, mouseY: Int, delta: Float): Boolean {
         val renderer = renderers[widget.widgetType] as? IWidgetRenderer<IWidget> ?: return false
-        if (!Overflow.isHidden(widget)) {
+        if (!Overflow.clips(widget)) {
             renderer.render(widget, widget.style, graphics, mouseX, mouseY, delta)
             return true
         }
@@ -70,6 +72,8 @@ object WidgetRendererRegistry {
         ScissorClip.push(graphics, box.x, box.y, box.width, box.height)
         try {
             renderer.render(widget, widget.style, graphics, mouseX, mouseY, delta)
+            // 滚动条盖在子组件之上、仍在裁切范围里，坐标同组件区域（父容器坐标）
+            if (widget is PanelWidgetImpl) Scrollbars.render(widget, box, graphics, mouseX, mouseY)
         } finally {
             ScissorClip.pop(graphics)
         }

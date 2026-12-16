@@ -1,6 +1,7 @@
 package org.lantern.uix.layout
 
 import org.lantern.uix.widget.IWidget
+import org.lantern.uix.widget.panel.PanelWidgetImpl
 import java.util.IdentityHashMap
 
 /**
@@ -20,6 +21,7 @@ object LayoutCache {
 
     private val cache = IdentityHashMap<IWidget, Pair<Long, LayoutResult>>()
     private val flatIndex = IdentityHashMap<IWidget, LayoutRect>()
+    private val contentIndex = IdentityHashMap<IWidget, ContentSize>()
 
     /**
      * 获取或计算指定根 widget 的布局结果。
@@ -43,14 +45,20 @@ object LayoutCache {
 
     private fun compute(root: IWidget, key: Long, width: Int, height: Int, offsetX: Int, offsetY: Int): LayoutResult {
         val result = LayoutEngine.layout(root, width, height, offsetX, offsetY)
-        cache.put(root, key to result)?.second?.all()?.keys?.forEach { flatIndex.remove(it) }
+        cache.put(root, key to result)?.second?.let(::forget)
 
         // 更新扁平索引
         result.all().forEach { (widget, rect) ->
             flatIndex[widget] = rect
         }
+        contentIndex.putAll(result.allContentSizes())
 
         return result
+    }
+
+    private fun forget(result: LayoutResult) {
+        result.all().keys.forEach { flatIndex.remove(it) }
+        result.allContentSizes().keys.forEach { contentIndex.remove(it) }
     }
 
     /**
@@ -83,16 +91,30 @@ object LayoutCache {
     private fun keyOffsetY(key: Long): Int = (key and 0xFFFFL).toInt()
 
     /**
-     * 从扁平索引快速查找任意 widget 的布局坐标。
+     * 任意 widget 的位置（相对父容器）：父容器滚动过时扣掉它本帧的滚动偏移，渲染、命中、槽位摆放都按这个位置。
+     * 布局本身排出来的未平移坐标见 [rawRect]。
      */
-    fun findRect(widget: IWidget): LayoutRect? = flatIndex[widget]
+    fun findRect(widget: IWidget): LayoutRect? {
+        val rect = flatIndex[widget] ?: return null
+        val parent = widget.parent as? PanelWidgetImpl ?: return rect
+        if (parent.scroll.atOrigin) return rect
+        val dx = Scrolling.offsetX(parent)
+        val dy = Scrolling.offsetY(parent)
+        if (dx == 0 && dy == 0) return rect
+        return LayoutRect(rect.x - dx, rect.y - dy, rect.width, rect.height)
+    }
+
+    /** 布局排出来的坐标，不扣父容器的滚动偏移。 */
+    fun rawRect(widget: IWidget): LayoutRect? = flatIndex[widget]
+
+    /** 滚动容器的内容尺寸；不是滚动容器或还没布局过时为 null。 */
+    fun contentSize(panel: IWidget): ContentSize? = contentIndex[panel]
 
     /**
      * 使指定根 widget 的缓存失效。
      */
     fun invalidate(root: IWidget) {
-        val existing = cache.remove(root)
-        existing?.second?.all()?.keys?.forEach { flatIndex.remove(it) }
+        cache.remove(root)?.second?.let(::forget)
     }
 
     /**
@@ -101,5 +123,6 @@ object LayoutCache {
     fun clear() {
         cache.clear()
         flatIndex.clear()
+        contentIndex.clear()
     }
 }

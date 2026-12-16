@@ -8,12 +8,14 @@ import org.lantern.uix.layout.LayoutCache
 import org.lantern.uix.layout.LayoutOverrides
 import org.lantern.uix.layout.LayoutRect
 import org.lantern.uix.layout.LayoutResult
+import org.lantern.uix.layout.Scrolling
 import org.lantern.uix.layout.WidgetGeometry
 import org.lantern.uix.renderer.UixRenderContext
 import org.lantern.uix.style.Display
 import org.lantern.uix.style.StyleProperty
 import org.lantern.uix.util.ColorUtil
 import org.lantern.uix.widget.IWidget
+import org.lantern.uix.widget.panel.PanelWidgetImpl
 import kotlin.math.roundToInt
 
 /**
@@ -146,15 +148,17 @@ object ResizeHandles {
         return if (ratio > 0.25f) 1f / ratio else 1f
     }
 
+    /** 试排结果里的绝对位置；与 [WidgetGeometry.absoluteX] 一样扣掉各层滚动容器的偏移，两边才能相减。 */
     private fun absolute(result: LayoutResult, widget: IWidget, horizontal: Boolean): Int {
         var sum = 0
         var current: IWidget? = widget
         while (current != null) {
             val rect = result.get(current)
+            val parent = current.parent as? PanelWidgetImpl
             sum += if (horizontal) {
-                rect?.x ?: current.style.getInt(StyleProperty.X)
+                (rect?.x ?: current.style.getInt(StyleProperty.X)) - (parent?.let(Scrolling::offsetX) ?: 0)
             } else {
-                rect?.y ?: current.style.getInt(StyleProperty.Y)
+                (rect?.y ?: current.style.getInt(StyleProperty.Y)) - (parent?.let(Scrolling::offsetY) ?: 0)
             }
             current = current.parent as? IWidget
         }

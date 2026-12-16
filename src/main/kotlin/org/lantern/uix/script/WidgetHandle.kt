@@ -9,7 +9,10 @@ import org.lantern.uix.event.EventType
 import org.lantern.uix.event.KeyPressEvent
 import org.lantern.uix.event.MouseEvent
 import org.lantern.uix.input.FocusManager
+import org.lantern.uix.layout.LayoutCache
 import org.lantern.uix.layout.LayoutOverrides
+import org.lantern.uix.layout.Overflow
+import org.lantern.uix.layout.Scrolling
 import org.lantern.uix.layout.WidgetGeometry
 import org.lantern.uix.style.StatefulStyle
 import org.lantern.uix.style.StyleProperty
@@ -74,9 +77,15 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
         "header" -> (widget as? TabWidgetImpl)?.let { of(it.header) } ?: Undefined.instance
         "visible" -> widget.style.getBoolean(StyleProperty.VISIBLE)
         "display" -> widget.style.getString(StyleProperty.DISPLAY)
-        "width" -> WidgetGeometry.box(widget).width
-        "height" -> WidgetGeometry.box(widget).height
-        "rect" -> rect()
+        "width" -> layout { WidgetGeometry.box(widget).width }
+        "height" -> layout { WidgetGeometry.box(widget).height }
+        "rect" -> layout { rect() }
+        "scrollTop" -> scrollable { if (Overflow.scrollsY(it)) Scrolling.targetY(it) else 0 }
+        "scrollLeft" -> scrollable { if (Overflow.scrollsX(it)) Scrolling.targetX(it) else 0 }
+        "scrollHeight" -> scrollable { LayoutCache.contentSize(it)?.height ?: WidgetGeometry.box(it).height }
+        "scrollWidth" -> scrollable { LayoutCache.contentSize(it)?.width ?: WidgetGeometry.box(it).width }
+        "clientHeight" -> scrollable { WidgetGeometry.box(it).height }
+        "clientWidth" -> scrollable { WidgetGeometry.box(it).width }
         "style" -> style()
         "parent" -> (widget.parent as? IWidget)?.let { of(it) }
         "children" -> children()
@@ -114,6 +123,8 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
             "display" -> style().set(StyleProperty.DISPLAY, if (isEmpty(value)) null else text(value))
             "width" -> setSize(width = if (isEmpty(value)) null else Context.toNumber(value).toInt(), keepHeight = true)
             "height" -> setSize(height = if (isEmpty(value)) null else Context.toNumber(value).toInt(), keepWidth = true)
+            "scrollTop" -> setScroll(name) { panel -> Scrolling.scrollTo(panel, Scrolling.targetX(panel), Context.toNumber(value).toInt()) }
+            "scrollLeft" -> setScroll(name) { panel -> Scrolling.scrollTo(panel, Context.toNumber(value).toInt(), Scrolling.targetY(panel)) }
             "style" -> if (value is Scriptable) style().assign(value)
             in PROPERTIES -> {} // 只读
             else -> super.put(name, start, value)
@@ -127,10 +138,29 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
         if (widget is ImageWidgetImpl) own.add("texture")
         if (widget is TabsWidgetImpl) own.add("selected")
         if (widget is TabWidgetImpl) own.addAll(listOf("selected", "disabled"))
+        if (widget is PanelWidgetImpl && Overflow.scrolls(widget)) own.addAll(listOf("scrollTop", "scrollLeft"))
         return (own + super.getIds()).toTypedArray()
     }
 
     // region 属性
+
+    /** 读布局之前先把这次脚本里还没排的改动排掉 */
+    private inline fun <T> layout(block: () -> T): T {
+        ScriptRuntime.flushIfDirty(widget)
+        return block()
+    }
+
+    /** 滚动相关的只读属性只有容器有 */
+    private inline fun scrollable(block: (PanelWidgetImpl) -> Int): Any {
+        val panel = widget as? PanelWidgetImpl ?: return Undefined.instance
+        return layout { block(panel) }
+    }
+
+    /** 写滚动位置：立即跳到位（不触发 scroll 事件），按改完后的内容尺寸夹住，所以写个很大的数就是滚到底 */
+    private inline fun setScroll(name: String, block: (PanelWidgetImpl) -> Unit) {
+        val panel = widget as? PanelWidgetImpl ?: unsupported(name)
+        layout { block(panel) }
+    }
 
     /** 按钮快捷键：空值清除，写法同 keys.yml，认不出的键名报错 */
     private fun keySpec(value: Any?): KeySpec? {
@@ -269,7 +299,8 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
         private val PROPERTIES = setOf(
             "id", "type", "screen", "text", "tooltip", "texture", "value", "placeholder", "action", "focused",
             "password", "key", "hovered", "visible", "display", "width", "height", "rect", "style", "parent", "children",
-            "selected", "disabled", "header"
+            "selected", "disabled", "header",
+            "scrollTop", "scrollLeft", "scrollHeight", "scrollWidth", "clientHeight", "clientWidth"
         )
 
         fun of(widget: IWidget): WidgetHandle {
@@ -395,6 +426,11 @@ internal class WidgetHandle private constructor(val widget: IWidget) : Scriptabl
                 }
                 method("blur", 0) { self, _ ->
                     if (FocusManager.focused === self.widget) FocusManager.blur()
+                    Undefined.instance
+                }
+                method("scrollIntoView", 0) { self, _ ->
+                    ScriptRuntime.flushIfDirty(self.widget)
+                    Scrolling.scrollIntoView(self.widget)
                     Undefined.instance
                 }
                 proto.sealObject()

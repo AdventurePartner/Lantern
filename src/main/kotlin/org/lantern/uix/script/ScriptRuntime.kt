@@ -281,6 +281,12 @@ object ScriptRuntime {
         if (running.isEmpty()) flushLayout()
     }
 
+    /** 脚本要读布局（宽高、位置、滚动范围）：所在的树有还没排的改动就先排，读到的是改完后的值（同浏览器）。 */
+    internal fun flushIfDirty(widget: IWidget) {
+        val root = LayoutOverrides.rootOf(widget)
+        if (dirtyRoots.remove(root)) LayoutCache.relayout(root)
+    }
+
     private fun flushLayout() {
         if (dirtyRoots.isEmpty()) return
         val roots = dirtyRoots.toList()

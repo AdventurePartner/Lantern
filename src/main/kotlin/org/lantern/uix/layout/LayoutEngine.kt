@@ -100,6 +100,7 @@ object LayoutEngine {
         val percentH = if (heightDefinite) height else null
         if (!isFlex(panel.style)) {
             layoutFreeform(panel, width, percentH, result)
+            recordContentSize(panel, width, height, result)
             return
         }
 
@@ -121,16 +122,39 @@ object LayoutEngine {
                 }
             }
         }
+        recordContentSize(panel, width, height, result)
+    }
+
+    /**
+     * 滚动容器的内容尺寸：子组件（含 margin）最远到哪，加上右、下内边距，至少是容器自身尺寸。
+     * 绝对定位的子组件也算在内（同 CSS），它们跟着内容一起滚。
+     */
+    private fun recordContentSize(panel: PanelWidgetImpl, width: Int, height: Int, result: LayoutResult) {
+        if (!Overflow.scrolls(panel)) return
+        val padding = Edges.parsePadding(panel.style)
+        var right = 0
+        var bottom = 0
+        panel.children.forEach { child ->
+            if (Display.isNone(child)) return@forEach
+            val rect = result.get(child) ?: return@forEach
+            val margin = Edges.parseMargin(child.style)
+            right = maxOf(right, rect.x + rect.width + margin.right)
+            bottom = maxOf(bottom, rect.y + rect.height + margin.bottom)
+        }
+        result.putContentSize(panel, ContentSize(maxOf(width, right + padding.right), maxOf(height, bottom + padding.bottom)))
     }
 
     /**
      * 自由摆放：子组件用 style 的 x/y，渲染器自己取尺寸。
-     * 子组件需要确定尺寸时（flex 容器、百分比宽高、可拖拽调整、有运行期覆盖）才记录 rect，其余保持原样。
+     * 子组件需要确定尺寸时（flex 容器、百分比宽高、可拖拽调整、有运行期覆盖）才记录 rect，其余保持原样；
+     * 滚动容器的子组件都记录 rect——滚动偏移是在 rect 上扣的。
      */
     private fun layoutFreeform(panel: PanelWidgetImpl, width: Int, percentH: Int?, result: LayoutResult) {
+        val scrolls = Overflow.scrolls(panel)
         panel.children.forEach { child ->
             if (Display.isNone(child)) return@forEach
-            val needsRect = (child is PanelWidgetImpl && isFlex(child.style)) ||
+            val needsRect = scrolls ||
+                (child is PanelWidgetImpl && isFlex(child.style)) ||
                 LayoutOverrides.has(child) ||
                 isPercent(child.style, StyleProperty.WIDTH) ||
                 isPercent(child.style, StyleProperty.HEIGHT) ||
@@ -259,8 +283,14 @@ object LayoutEngine {
         }
         val explicitMin = style.getLength(if (isRow) StyleProperty.MIN_WIDTH else StyleProperty.MIN_HEIGHT, mainPercentBase)
         val maxMain = style.getLength(if (isRow) StyleProperty.MAX_WIDTH else StyleProperty.MAX_HEIGHT, mainPercentBase)
-        // 压缩下限：写了 min 用 min；写了固定尺寸的不压；横排压到内容最窄宽度为止，竖排不压到内容以下
-        val floor = explicitMin ?: definiteMain ?: if (isRow) minOf(minContentWidth(child, contentW, percentH), base) else base
+        // 压缩下限：写了 min 用 min；写了固定尺寸的不压；主轴方向能滚动的容器可以压到 0（同 CSS，压掉的部分滚动）；
+        // 横排压到内容最窄宽度为止，竖排不压到内容以下
+        val scrollsOnMain = if (isRow) Overflow.scrollsX(child) else Overflow.scrollsY(child)
+        val floor = explicitMin ?: definiteMain ?: when {
+            scrollsOnMain -> 0
+            isRow -> minOf(minContentWidth(child, contentW, percentH), base)
+            else -> base
+        }
 
         return FlexItem(
             widget = child,
@@ -625,6 +655,8 @@ object LayoutEngine {
         return when {
             widget is TextWidgetImpl && !TextLines.isNoWrap(style) ->
                 TextLines.minContentWidth(TextFace.of(style), widget.text)
+            // 能横滚的容器再窄也能看全内容
+            Overflow.scrollsX(widget) -> Edges.parsePadding(style).horizontal
             widget is PanelWidgetImpl && isFlex(style) -> {
                 val children = inFlow(widget)
                 val mins = children.map { minContentWidth(it, null, null) + Edges.parseMargin(it.style).horizontal }

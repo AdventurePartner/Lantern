@@ -1,7 +1,6 @@
 package org.lantern.uix.widget.tabs
 
 import org.lantern.uix.event.EventType
-import org.lantern.uix.event.UiEvents
 import org.lantern.uix.layout.LayoutCache
 import org.lantern.uix.layout.LayoutOverrides
 import org.lantern.uix.style.StyleProperty
@@ -135,6 +134,6 @@ class TabsWidgetImpl : PanelWidgetImpl("tabs") {
         /** 玩家切换了选中的 tab（点标签头、方向键；脚本写 `selected` 不触发），载荷是新 tab 的键 */
         val CHANGE = EventType<String>("change")
 
-        private val EVENTS: List<EventType<*>> = UiEvents.BASE + CHANGE
+        private val EVENTS: List<EventType<*>> = PanelWidgetImpl.EVENTS + CHANGE
     }
 }

@@ -7,12 +7,14 @@ import org.lantern.Lantern
 import org.lantern.internal.parser.UiParser
 import org.lantern.uix.event.EventDispatcher
 import org.lantern.uix.input.FocusManager
+import org.lantern.uix.interaction.Scrollbars
 import org.lantern.uix.layout.LayoutCache
 import org.lantern.uix.layout.WidgetGeometry
 import org.lantern.uix.style.Display
 import org.lantern.uix.style.StyleProperty
 import org.lantern.uix.widget.IWidget
 import org.lantern.uix.widget.input.InputWidgetImpl
+import org.lantern.uix.widget.panel.PanelWidgetImpl
 import org.lantern.uix.widget.tabs.TabWidgetImpl
 import org.lwjgl.glfw.GLFW
 import org.mozilla.javascript.RhinoException
@@ -84,7 +86,114 @@ internal object ScriptSelfCheck {
         check("ui api end to end") { apiRoundTrip() }
         check("tabs end to end") { tabsRoundTrip() }
         check("events end to end") { eventsRoundTrip() }
+        check("scroll end to end") { scrollRoundTrip() }
         return results
+    }
+
+    /**
+     * 滚动容器：定高列里 flex-grow 的列表压到剩余高度；滚轮在子组件上冒泡到列表滚一格（scroll 事件）、
+     * 滚到顶再往上不消费、处理器 consume 后不滚；脚本写 scrollTop 夹在范围里且不触发 scroll；
+     * 滚动后点击命中滚上来的那一行；按在轨道空白处跳过去、拖滑块滚回来；scrollIntoView 就近对齐；
+     * 处理器里加了组件后马上读写滚动范围拿到的是重排后的值
+     */
+    private fun scrollRoundTrip(): Boolean {
+        val script = """
+            var log = [];
+            var list = ui.find('list');
+            var blocking = false;
+            list.on('scroll', () => log.push('scroll:' + list.scrollTop));
+            list.on('click', (e) => log.push('click:' + e.target.id));
+            list.on('wheel', (e) => { if (blocking) e.consume(); });
+            ui.find('head').on('click', () => {
+                list.append(ui.create({ type: 'button', id: 'r10', text: '10', style: { height: 20 } }));
+                list.scrollTop = 99999;
+                log.push('bottom:' + list.scrollTop + ',' + list.scrollHeight);
+            });
+            function measure() { return list.clientHeight + ',' + list.scrollHeight; }
+            function block() { blocking = true; }
+            function unblock() { blocking = false; }
+            function top() { return '' + list.scrollTop; }
+            function toBottom() { list.scrollTop = 99999; return '' + list.scrollTop; }
+            function toTop() { list.scrollTop = 0; }
+            function reveal(id) { ui.find(id).scrollIntoView(); return '' + list.scrollTop; }
+            function result() { return log.join('|'); }
+        """.trimIndent()
+        val rows = (0 until 10).joinToString(",") { """{"type":"button","id":"r$it","text":"$it","style":{"height":20}}""" }
+        val screen = JsonObject().apply {
+            addProperty("id", SCREEN_ID)
+            addProperty("screen-type", "hud")
+            add("root", JsonParser.parseString(
+                """{"type":"div","style":{"display":"flex","width":100,"height":100},"children":[
+                    {"type":"div","id":"head","style":{"width":100,"height":20}},
+                    {"type":"div","id":"list","style":{"display":"flex","flex-grow":1,"overflow-y":"auto","scroll-step":10},
+                     "children":[$rows]}]}"""
+            ))
+            add("scripts", JsonArray().apply {
+                add(JsonObject().apply {
+                    addProperty("name", "selfcheck-scroll.js")
+                    addProperty("source", script)
+                })
+            })
+        }
+        var root: IWidget? = null
+        try {
+            UiParser.parseScreens(JsonArray().apply { add(screen) }, null)
+            val runtime = ScriptRuntime.script(SCREEN_ID) ?: return false
+            root = runtime.root
+            LayoutCache.getOrCompute(runtime.root, 320, 240)
+            fun call(name: String, vararg args: Any): String = ScriptEngine.withContext(ScriptEngine.CALL_BUDGET_MS) { cx ->
+                val fn = ScriptableObject.getProperty(runtime.scope, name) as org.mozilla.javascript.Function
+                fn.call(cx, runtime.scope, runtime.scope, arrayOf(*args)).toString()
+            }
+            val list = WidgetHandle.findWidget(runtime.root, "list") as? PanelWidgetImpl ?: return false
+            val row = WidgetHandle.findWidget(runtime.root, "r0") ?: return false
+            val steps = mutableListOf<Any>()
+            steps += call("measure")
+
+            val wx = WidgetGeometry.absoluteX(row) + 1
+            val wy = WidgetGeometry.absoluteY(row) + 1
+            steps += EventDispatcher.wheel(runtime.root, wx, wy, 0.0, -1.0)
+            steps += EventDispatcher.wheel(runtime.root, wx, wy, 0.0, 1.0)
+            steps += EventDispatcher.wheel(runtime.root, wx, wy, 0.0, 1.0)
+            call("block")
+            steps += EventDispatcher.wheel(runtime.root, wx, wy, 0.0, -1.0)
+            call("unblock")
+            steps += call("top")
+            steps += call("toBottom")
+
+            // 滚到底后列表顶上是第 6 行
+            val listX = WidgetGeometry.absoluteX(list)
+            val listY = WidgetGeometry.absoluteY(list)
+            EventDispatcher.pointerDown(runtime.root, listX + 1, listY + 1, 0)
+
+            // 竖滚动条在列表内侧右边：按轨道最下面跳到底，再按住滑块往上拖一整段行程回到顶
+            call("toTop")
+            val box = WidgetGeometry.box(list)
+            val barX = listX + box.width - 3
+            val barLocalX = box.x + box.width - 3
+            steps += EventDispatcher.pointerDown(runtime.root, barX, listY + box.height - 2, 0)
+            EventDispatcher.cancelCapture()
+            val grabY = box.height - 10
+            val drag = Scrollbars.begin(list, box, barLocalX, box.y + grabY, barX, listY + grabY) ?: return false
+            // 轨道 78、滑块 31，行程 47 对应 120
+            Scrollbars.drag(drag, barX, listY + grabY - 47)
+            Scrollbars.end(drag)
+
+            steps += call("reveal", "r9")
+            steps += call("reveal", "r2")
+
+            val head = WidgetHandle.findWidget(runtime.root, "head") ?: return false
+            EventDispatcher.pointerDown(runtime.root, WidgetGeometry.absoluteX(head) + 1, WidgetGeometry.absoluteY(head) + 1, 0)
+
+            val actual = "${steps.joinToString("|")}|${call("result")}"
+            val expected = "80,200|true|true|false|true|0|120|true|120|40|" +
+                "scroll:10|scroll:0|click:r6|scroll:120|scroll:0|bottom:140,220"
+            if (actual != expected) Lantern.logger.warn("[Lantern/Script] selfcheck scroll: expected {} got {}", expected, actual)
+            return actual == expected
+        } finally {
+            root?.let { EventDispatcher.forget(it) }
+            UiParser.resetAll()
+        }
     }
 
     /**
