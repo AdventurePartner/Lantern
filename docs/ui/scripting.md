@@ -82,6 +82,8 @@ ui.find('plus').on('click', () => {
 | `display` | `'none'` 隐藏且不占位置，`'flex'` 自动排列，`''` 删掉这项 |
 | `width`、`height` | 读：当前实际大小；写：固定成这个大小（优先于样式），写 `null` 恢复按样式 |
 | `rect` | 在屏幕上的区域 `{x, y, width, height}`（只读） |
+| `scrollTop`、`scrollLeft` | panel / div 的滚动位置（像素），可写，见[滚动](#滚动) |
+| `scrollHeight`、`scrollWidth`、`clientHeight`、`clientWidth` | panel / div 内容的总高宽、自身的高宽（只读），见[滚动](#滚动) |
 | `style` | 样式，见下 |
 | `parent`、`children` | 父组件和子组件列表（只读） |
 | `hovered`、`focused` | 鼠标是否停在上面、输入框是否正在输入（只读） |
@@ -133,6 +135,7 @@ ui.find('buy').on('click', (e) => {
 | input | `focus`、`blur` | 获得、失去焦点（点击、`focus()` / `blur()`、ESC、回车、界面关闭） | 无 |
 | input | `keydown` | 正在输入时按键，按住会重复触发 | 键盘事件，见[界面事件](#界面事件) |
 | tabs | `change` | 被玩家切换（点标签头、方向键；脚本写 `selected` 不触发） | 新选中的 tab 的 `id` |
+| panel、div、tabs、tab | `scroll` | 被玩家滚动（滚轮、拖滚动条；脚本写 `scrollTop` 不触发），见[滚动](#滚动) | 无 |
 
 鼠标事件有：
 
@@ -159,7 +162,7 @@ ui.find('list').on('click', (e) => {
 调用 `e.consume()` 后：
 
 - `click`：不再往外传，按钮不再执行 `action`，原版界面不再处理这次点击。
-- `wheel`：不再往外传，原版不再滚动（聊天记录、创造模式物品栏等）。
+- `wheel`：不再往外传，[滚动容器](styling.md#滚动)不再滚动，原版也不再滚动（聊天记录、创造模式物品栏等）。
 - 输入框的 `keydown`：不做默认处理（打字以外的退格、方向键、ESC 失焦、回车提交都不执行），可以自己处理 ↑↓、Tab 之类的键。
 
 其它说明：
@@ -240,10 +243,46 @@ list.append(row);
 | `组件.find('id')` | 在它里面找组件 |
 | `组件.click()` | 模拟点一下：触发它的 `click` 回调和按钮的 `action`，不会点到槽位（点槽位用 `ui.clickSlot`） |
 | `输入框.focus()`、`blur()` | 让输入框开始、结束输入 |
+| `组件.scrollIntoView()` | 滚动外面的滚动容器，让这个组件完整露出来，见[滚动](#滚动) |
 
 动态添加的 `vanilla` 节点不会摆放原版 HUD 元素，这类节点请写在 YAML 里。
 
 tabs 里只能 `append` / `insert` tab（位置按 tab 数），标签头会跟着一起建好；`tab.remove()` 连同标签头一起删。见[选项卡](tabs.md#脚本)。
+
+## 滚动
+
+写了 `overflow: auto` / `scroll` 的 panel、div 是滚动容器（写法见[样式写法 · 滚动](styling.md#滚动)），脚本可以读写它的滚动位置：
+
+| 属性 | 说明 |
+|---|---|
+| `scrollTop`、`scrollLeft` | 竖向、横向滚动了多少像素。写入时立即跳过去，超出范围的值按最远处算，所以写个很大的数就是滚到底 |
+| `scrollHeight`、`scrollWidth` | 内容的总高度、总宽度（含 `padding`）；不能滚动的容器就是自身大小 |
+| `clientHeight`、`clientWidth` | 容器自身的高度、宽度 |
+
+最多能滚到 `scrollHeight - clientHeight`。玩家滚动时触发容器的 `scroll` 事件，脚本自己写 `scrollTop` 不触发。
+
+```js
+const list = ui.find('list');
+
+// 新消息加到最后并滚到底
+function addLine(text) {
+  list.append(ui.create({ type: 'text', text }));
+  list.scrollTop = list.scrollHeight;
+}
+
+// 快滚到底时向服务端要下一页
+list.on('scroll', () => {
+  if (list.scrollTop + list.clientHeight >= list.scrollHeight - 20) server.send('more', {});
+});
+
+// 选中某一行后让它露出来
+ui.find('row_42').scrollIntoView();
+```
+
+- 在同一段脚本里先增删组件、改文字或样式，再读 `scrollHeight`、`width`、`rect` 这些和大小位置有关的属性，读到的是改完之后的值。
+- `scrollTop` 读到的是滚动的目标位置：滚轮滚动的平滑过渡还没走完时，读到的已经是终点。
+- `scrollIntoView()` 从最近的一层滚动容器往外逐层滚：已经完整露出的不动，在上面就滚到它贴着顶，在下面就滚到它贴着底。
+- 想自己处理滚轮（例如滚轮切换数值）就在 `wheel` 回调里 `e.consume()`，容器不会再滚。
 
 ## 点击槽位
 

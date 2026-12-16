@@ -111,6 +111,10 @@ tabs 由四部分组成，每部分的样式写在 tabs 的 `style`（或它引�
 
 > 内边距的简写 `padding: 4` 会覆盖默认的上下左右内边距；只想改一边时写 `padding-left` 这类分项。
 
+标签很多时，在 `list` 块写 `overflow-x: auto`，标签栏放不下就能横向滚动（滚轮也能横滚），同时在 `header` 块写
+`flex-shrink: 0`，免得标签头先被压窄。每页内容很多时，在 `panel` 块写 `overflow-y: auto` 和 `max-height`（或 `height`），
+内容超出就能竖向滚动。见[滚动](styling.md#滚动)。
+
 ### 指示器的位置
 
 指示器默认和选中的标签头一样大。`width`、`height` 可以写像素或百分比（按标签头算），`anchor` 和 `margin-*` 决定它在标签头里的位置，所以下划线、竖线都只是换个写法：
