@@ -13,6 +13,7 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.Entity
 import org.joml.Matrix4f
 import org.joml.Quaternionf
+import org.joml.Vector3d
 import org.joml.Vector3f
 import org.lantern.Lantern
 import org.lantern.core.image.ImageAnims
@@ -54,45 +55,35 @@ object WorldImageRenderer {
         val firstPerson = client.options.getCameraType().isFirstPerson
         val camPos = camera.getPosition()
         val font = client.font
+        val world = Vector3d()
         // 每帧惰性索引：ENTITY/PLAYER 绑定从 O(实例×实体) 的全表扫降为 O(1)
         var entitiesByUuid: Map<java.util.UUID, Entity>? = null
         var playersByName: Map<String, Entity>? = null
 
         for (instance in instances) {
             val spec = instance.spec
-            var boundEntity: Entity? = null
-            val baseX: Double
-            val baseY: Double
-            val baseZ: Double
-            when (instance.bind) {
+            val boundEntity: Entity? = when (instance.bind) {
                 ImageBind.PLAYER -> {
                     val index = playersByName ?: level.players()
                         .associateBy { it.name.string }
                         .also { playersByName = it }
-                    val player = index[instance.bindPlayer]
-                    if (player == null) continue
-                    boundEntity = player
-                    val p = player.getPosition(partialTick)
-                    baseX = p.x; baseY = p.y; baseZ = p.z
+                    index[instance.bindPlayer] ?: continue
                 }
                 ImageBind.ENTITY -> {
                     val index = entitiesByUuid ?: level.entitiesForRendering()
                         .associateBy { it.uuid }
                         .also { entitiesByUuid = it }
-                    val entity = index[instance.bindEntity]
-                    if (entity == null) continue
-                    boundEntity = entity
-                    val p = entity.getPosition(partialTick)
-                    baseX = p.x; baseY = p.y; baseZ = p.z
+                    index[instance.bindEntity] ?: continue
                 }
                 ImageBind.POSITION -> {
                     if (instance.bindWorld != null &&
                         level.dimension().location().toString() != instance.bindWorld
                     ) continue
-                    baseX = instance.bindX; baseY = instance.bindY; baseZ = instance.bindZ
+                    null
                 }
             }
 
+            if (boundEntity != null && WorldImageAnchor.hidden(client, boundEntity)) continue
             // 绑定自己 + 第一人称 + first-person=false = 隐藏（参考实现 only_third_person 的泛化）
             if (!spec.firstPersonVisible && firstPerson && boundEntity === client.player) continue
 
@@ -103,21 +94,39 @@ object WorldImageRenderer {
             // 不透明（0xFC000000 规则），表现为淡出末尾闪回——直接跳过绘制
             if (alpha < 0.1) continue
 
-            // 世界对齐、相机相对的中心点（基础偏移 + 动画偏移）
-            val centerX = (baseX - camPos.x + spec.offsetX + pose.offsetX).toFloat()
-            val centerY = (baseY - camPos.y + spec.offsetY + pose.offsetY).toFloat()
-            val centerZ = (baseZ - camPos.z + spec.offsetZ + pose.offsetZ).toFloat()
+            // 世界坐标中心（锚点 + 基础偏移 + 动画偏移），再换成世界对齐、相机相对
+            if (boundEntity != null) {
+                WorldImageAnchor.center(boundEntity, spec, pose, partialTick, world)
+            } else {
+                world.set(
+                    instance.bindX + spec.offsetX + pose.offsetX,
+                    instance.bindY + spec.offsetY + pose.offsetY,
+                    instance.bindZ + spec.offsetZ + pose.offsetZ
+                )
+            }
+            val centerX = (world.x - camPos.x).toFloat()
+            val centerY = (world.y - camPos.y).toFloat()
+            val centerZ = (world.z - camPos.z).toFloat()
+            if (spec.viewDistance > 0.0 &&
+                centerX * centerX + centerY * centerY + centerZ * centerZ > spec.viewDistance * spec.viewDistance
+            ) continue
 
             // 面片基向量（世界系）：billboard 取相机右/上；fixed 按 yaw/pitch 组合，动画旋转随后叠加
-            val rotation = orientation(camera, spec, pose)
+            val entityYaw = if (boundEntity != null && spec.followYaw) WorldImageAnchor.yaw(boundEntity, partialTick) else 0.0f
+            val rotation = orientation(camera, spec, pose, entityYaw)
             val right = Vector3f(1.0f, 0.0f, 0.0f).rotate(rotation)
             val up = Vector3f(0.0f, 1.0f, 0.0f).rotate(rotation)
 
             val scale = spec.scale * pose.scale
+            val seeThrough = WorldImageAnchor.seeThrough(spec, boundEntity)
             val matrix = poseStack.last().pose()
             when (spec.type) {
-                ImageType.TEXTURE -> drawTexture(matrix, buffers, spec, scale, alpha, centerX, centerY, centerZ, right, up)
-                ImageType.TEXT -> drawText(matrix, buffers, font, spec, scale, alpha, centerX, centerY, centerZ, rotation)
+                ImageType.TEXTURE ->
+                    drawTexture(matrix, buffers, spec, seeThrough, scale, alpha, centerX, centerY, centerZ, right, up)
+                ImageType.TEXT -> drawText(
+                    matrix, buffers, font, spec, WorldImageAnchor.text(spec, boundEntity), seeThrough,
+                    scale, alpha, centerX, centerY, centerZ, rotation
+                )
             }
         }
     }
@@ -125,15 +134,16 @@ object WorldImageRenderer {
     /**
      * 面片朝向四元数：BILLBOARD = 相机旋转换算到 1.21.x 约定
      * （1.20.1 的 q·e1 是相机左，补 rotateY(PI) 后 q·e1 恢复为相机右）；
-     * FIXED = 实体 yaw/pitch 同语义（yaw 0 面向 +Z，世界系欧拉角与相机约定无关）；
+     * FIXED = 实体 yaw/pitch 同语义（yaw 0 面向 +Z，世界系欧拉角与相机约定无关），
+     * follow-yaw 时再叠加所绑定实体的朝向；
      * 动画 rot 增量叠加在后——billboard 下即"面向观察者的同时自旋"
      */
-    private fun orientation(camera: Camera, spec: WorldImageSpec, pose: ImagePose): Quaternionf {
+    private fun orientation(camera: Camera, spec: WorldImageSpec, pose: ImagePose, entityYaw: Float): Quaternionf {
         val rotation = when (spec.facing) {
             ImageFacing.BILLBOARD -> Quaternionf(camera.rotation())
                 .rotateY(Math.PI.toFloat())
             ImageFacing.FIXED -> Quaternionf()
-                .rotationY(Math.toRadians(-spec.rotYaw).toFloat())
+                .rotationY(Math.toRadians(-(spec.rotYaw + entityYaw)).toFloat())
                 .rotateX(Math.toRadians(spec.rotPitch).toFloat())
         }
         if (pose.rotYaw != 0.0) rotation.rotateY(Math.toRadians(-pose.rotYaw).toFloat())
@@ -150,6 +160,7 @@ object WorldImageRenderer {
         matrix: Matrix4f,
         buffers: MultiBufferSource,
         spec: WorldImageSpec,
+        seeThrough: Boolean,
         scale: Double,
         alpha: Double,
         centerX: Float,
@@ -159,7 +170,7 @@ object WorldImageRenderer {
         up: Vector3f
     ) {
         val texture = resolveTexture(spec.texturePath) ?: return
-        val renderType = if (spec.seeThrough) RenderType.textSeeThrough(texture) else RenderType.text(texture)
+        val renderType = if (seeThrough) RenderType.textSeeThrough(texture) else RenderType.text(texture)
         val consumer = buffers.getBuffer(renderType)
         val half = (spec.size * scale / 2.0).toFloat()
         val a = alpha.toFloat()
@@ -173,13 +184,15 @@ object WorldImageRenderer {
      * 原版字体文字：drawInBatch 复用文字批处理（支持投影/穿墙模式）。
      * 矩阵与原版名牌同构（rotate(朝向) + scale(s, -s, s)）：局部 y 翻转适配字体
      * 向下增长的坐标、z 保持正向让正文落在投影前方（原版名牌同款投影层次）；
-     * 字符行高 9px 映射为 size 格，水平按含字符图标占位宽的实际宽度居中
+     * 字符行高 9px 映射为 size 格，水平按含字符图标占位宽的实际宽度居中（text 是替换过变量的文字）
      */
     private fun drawText(
         baseMatrix: Matrix4f,
         buffers: MultiBufferSource,
         font: Font,
         spec: WorldImageSpec,
+        text: String,
+        seeThrough: Boolean,
         scale: Double,
         alpha: Double,
         centerX: Float,
@@ -192,19 +205,19 @@ object WorldImageRenderer {
             .translate(centerX, centerY, centerZ)
             .rotate(rotation)
             .scale(textScale, -textScale, textScale)
-        val width = ResourceHandler.getAdjustedWidth(font, FormattedText.of(spec.text)).toFloat()
+        val width = ResourceHandler.getAdjustedWidth(font, FormattedText.of(text)).toFloat()
         // 动画 alpha 与 #AARRGGBB 自带 alpha 相乘：颜色高 8 位参与淡出而不是被覆盖
         val colorAlpha = alpha * ((spec.color ushr 24) / 255.0)
         val color = ((colorAlpha * 255).toInt() shl 24) or (spec.color and 0x00FFFFFF)
         font.drawInBatch(
-            spec.text,
+            text,
             -width / 2.0f,
             -4.5f,
             color,
             spec.shadow,
             matrix,
             buffers,
-            if (spec.seeThrough) Font.DisplayMode.SEE_THROUGH else Font.DisplayMode.NORMAL,
+            if (seeThrough) Font.DisplayMode.SEE_THROUGH else Font.DisplayMode.NORMAL,
             0,
             FULL_LIGHT
         )

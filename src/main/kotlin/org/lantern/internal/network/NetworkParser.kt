@@ -117,6 +117,7 @@ object NetworkParser {
             23 -> parseWorldImageCommand(obj)
             24 -> parseUiScriptMessage(obj)
             in 25..30 -> animationHandler?.invoke(packetId, obj)
+            31 -> parseWorldImageVariables(obj)
             99 -> AssetSync.onSyncComplete(obj.get("full")?.asBoolean ?: false)
             LanternProtocol.PROTOCOL_INFO_PACKET_ID -> onProtocolInfo(obj)
         }
@@ -526,5 +527,10 @@ object NetworkParser {
     /** packetId 23（世界图片实例指令）：spawn 同 id = 替换并重启动画，remove 按 id，clear 清空。 */
     private fun parseWorldImageCommand(obj: JsonObject) {
         Minecraft.getInstance().execute { org.lantern.worldimage.WorldImageManager.handleCommand(obj) }
+    }
+
+    /** packetId 31（实体变量）：挂在实体上的世界图片文字里 %键% 的取值，与图片各自到达、互不依赖先后。 */
+    private fun parseWorldImageVariables(obj: JsonObject) {
+        Minecraft.getInstance().execute { org.lantern.worldimage.WorldImageVariables.handle(obj) }
     }
 }

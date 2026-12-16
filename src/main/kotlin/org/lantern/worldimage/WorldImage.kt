@@ -4,6 +4,7 @@ import com.google.gson.JsonObject
 import net.minecraft.Util
 import org.lantern.Lantern
 import org.lantern.core.image.ImageAnimSpec
+import org.lantern.core.image.ImageVars
 import org.lantern.internal.handler.TextureHandler
 import org.lantern.platform.IdentifierBridge
 import java.util.Locale
@@ -17,6 +18,12 @@ enum class ImageFacing { BILLBOARD, FIXED }
 
 /** 绑定目标：PLAYER 按玩家名 / ENTITY 按实体 UUID / POSITION 固定世界坐标（可带维度键）。 */
 enum class ImageBind { PLAYER, ENTITY, POSITION }
+
+/**
+ * 绑定实体时 offset 的起点：FEET = 脚底；HEAD = 碰撞箱顶（每帧现取 bbHeight，蹲下、游泳、
+ * 缩放、自定义模型改过的碰撞箱都跟着变）；EYES = 眼睛高度。位置绑定不受影响。
+ */
+enum class ImageAnchor { FEET, HEAD, EYES }
 
 /**
  * 世界图片的渲染参数。opcode 22 的 images 段是模板表，opcode 23 spawn 的实例用
@@ -42,12 +49,22 @@ class WorldImageSpec(
     val firstPersonVisible: Boolean,
     val seeThrough: Boolean,
     /** TEXT 型是否画字体投影；拿字符图标拼的美术字一般要关掉 */
-    val shadow: Boolean
-)
+    val shadow: Boolean,
+    val anchor: ImageAnchor,
+    /** 离相机超过这么多格不画；0 = 不限 */
+    val viewDistance: Double,
+    /** 绑定实体时 offset 的 x/z 按实体身体朝向转（x 右 z 前），fixed 朝向也叠加实体 yaw */
+    val followYaw: Boolean
+) {
+    /** 文字里有 %键% 记号：绑定实体时每帧按该实体的变量表替换（[WorldImageVariables]） */
+    val textHasVars: Boolean = type == ImageType.TEXT && ImageVars.tokens(text).isNotEmpty()
+}
 
 /**
- * 一个在播实例。动画存**已解析引用**而非名字：配置重载换表不影响在播实例。
- * 寿命规则：非循环动画播完即删；loop 动画与无动画实例按 ageTicks 到期删。
+ * 一个在播实例。动画存**已解析引用**而非名字；引用了模板的实例另存原始 JSON（[source]），
+ * 模板表重建（opcode 22）时按新模板重新解析，挂着的称号随 /lantern reload 立刻换样。
+ * 寿命规则：非循环动画播完即删；loop 动画与无动画实例按 ageTicks 到期删；
+ * 绑定实体/玩家的实例可以不给 age，常驻到服务端 remove 或断线（服务端挂载登记表负责回收）。
  */
 class WorldImageInstance(
     val id: String,
@@ -61,7 +78,8 @@ class WorldImageInstance(
     val bindZ: Double,
     val anim: ImageAnimSpec?,
     val ageTicks: Int?,
-    val spawnAtMillis: Long
+    val spawnAtMillis: Long,
+    val source: JsonObject?
 )
 
 /** opcode 22/23 载荷的解析入口。校验失败记一条 warn 并丢弃该条目，不静默降级。 */
@@ -86,6 +104,18 @@ object WorldImageCodec {
             "fixed" -> ImageFacing.FIXED
             else -> {
                 Lantern.logger.warn("[Lantern] world image: 未知 facing '$rawFacing'，丢弃")
+                return null
+            }
+        }
+
+        val rawAnchor = primitive(obj, "anchor")?.lowercase(Locale.ROOT)
+        val anchor = when (rawAnchor) {
+            null -> base?.anchor ?: ImageAnchor.FEET
+            "feet" -> ImageAnchor.FEET
+            "head" -> ImageAnchor.HEAD
+            "eyes" -> ImageAnchor.EYES
+            else -> {
+                Lantern.logger.warn("[Lantern] world image: 未知 anchor '$rawAnchor'，丢弃")
                 return null
             }
         }
@@ -133,14 +163,20 @@ object WorldImageCodec {
             firstPersonVisible = primitive(obj, "first-person")?.toBooleanStrictOrNull()
                 ?: base?.firstPersonVisible ?: true,
             seeThrough = primitive(obj, "see-through")?.toBooleanStrictOrNull() ?: base?.seeThrough ?: false,
-            shadow = primitive(obj, "shadow")?.toBooleanStrictOrNull() ?: base?.shadow ?: true
+            shadow = primitive(obj, "shadow")?.toBooleanStrictOrNull() ?: base?.shadow ?: true,
+            anchor = anchor,
+            viewDistance = (primitive(obj, "view-distance")?.toDoubleOrNull() ?: base?.viewDistance ?: 0.0)
+                .coerceAtLeast(0.0),
+            followYaw = primitive(obj, "follow-yaw")?.toBooleanStrictOrNull() ?: base?.followYaw ?: false
         )
     }
 
+    /** @param spawnAtMillis 模板表重建时重新解析在播实例，沿用原来的开始时间，动画不重播 */
     fun parseInstance(
         obj: JsonObject,
         templates: (String) -> WorldImageSpec?,
-        animations: (String) -> ImageAnimSpec?
+        animations: (String) -> ImageAnimSpec?,
+        spawnAtMillis: Long = Util.getMillis()
     ): WorldImageInstance? {
         val id = primitive(obj, "id")?.takeIf { it.isNotBlank() }
         if (id == null) {
@@ -204,15 +240,16 @@ object WorldImageCodec {
             null
         }
         val age = primitive(obj, "age")?.toIntOrNull()?.takeIf { it > 0 }
-        // 寿命完备性：非循环动画播完自灭；循环/无动画必须给 age，否则永不到期
-        if ((anim == null || anim.loop) && age == null) {
-            Lantern.logger.warn("[Lantern] world image instance '$id': 循环或无动画实例缺 age，没有寿命，丢弃")
+        // 寿命完备性：非循环动画播完自灭；固定坐标的循环/无动画实例必须给 age，否则永不到期。
+        // 绑定实体/玩家的可以常驻（头顶称号），由服务端挂载登记表在实体消失时 remove
+        if ((anim == null || anim.loop) && age == null && bind == ImageBind.POSITION) {
+            Lantern.logger.warn("[Lantern] world image instance '$id': 固定坐标的循环或无动画实例缺 age，没有寿命，丢弃")
             return null
         }
 
         return WorldImageInstance(
             id, spec, bind, bindPlayer, bindEntity, bindWorld, bindX, bindY, bindZ,
-            anim, age, Util.getMillis()
+            anim, age, spawnAtMillis, obj.takeIf { templateName != null }
         )
     }
 
